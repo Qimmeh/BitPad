@@ -1,6 +1,5 @@
 /* frontend/src/components/Canvas.tsx — Vector drawing canvas (fantasy glass theme) */
 import { useCallback, useEffect, useRef } from 'react';
-import { useStore } from 'zustand';
 import { useAppStore } from '@/store/useAppStore';
 import type { Stroke } from '@/types';
 import { createStroke, strokeBounds } from '@/lib/strokes';
@@ -12,14 +11,15 @@ export default function Canvas() {
   const lassoRef = useRef<{ x: number; y: number }[]>([]);
   const redrawRef = useRef<(() => void) | null>(null);
 
-  /* Focused subscription: only re-render when tool or active note changes,
+  /* Focused subscriptions: only re-render when tool or active note changes,
    * not on every stroke write. Reading penColor/penWidth via getState()
-   * inside callbacks avoids subscribing to fields that change rapidly. */
-  const { tool, activeNoteId, selectedStrokeIds } = useStore(useAppStore, (s) => ({
-    tool: s.tool,
-    activeNoteId: s.activeNoteId,
-    selectedStrokeIds: s.selectedStrokeIds,
-  }));
+   * inside callbacks avoids subscribing to fields that change rapidly.
+   * Using individual selectors avoids creating a new selector object every
+   * render, which would cause unnecessary (and potentially infinite)
+     re-renders. */
+  const tool = useAppStore((s) => s.tool);
+  const activeNoteId = useAppStore((s) => s.activeNoteId);
+  const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
 
   /* Build the latest redraw fn. Reads strokes fresh from getState() so it
    * never goes stale even though Canvas doesn't re-render on stroke writes. */
