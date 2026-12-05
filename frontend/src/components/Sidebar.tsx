@@ -1,4 +1,4 @@
-/* frontend/src/components/Sidebar.tsx — Notability-style left sidebar (fantasy theme) */
+/* frontend/src/components/Sidebar.tsx — Codédex dark sidebar */
 import { useState, useCallback } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import type { Note } from '@/types';
@@ -47,77 +47,196 @@ export default function Sidebar({
       style={{
         width: 250,
         background: 'var(--bg)',
-        borderRight: '2px solid var(--surface)',
+        borderRight: '2px solid var(--border)',
         display: 'flex',
         flexDirection: 'column',
         flexShrink: 0,
         height: '100%',
       }}
     >
-      {/* Header: settings gear + BitPad logo */}
-      <div style={{ height: 60, background: 'var(--bg)', borderBottom: '2px solid var(--surface)', display: 'flex', alignItems: 'center', paddingLeft: 16, paddingRight: 16 }}>
+      {/* Header: settings icon only (no frame, no name), then empty space */}
+      <div
+        style={{
+          height: 60,
+          background: 'var(--bg)',
+          display: 'flex',
+          alignItems: 'center',
+          paddingLeft: 16,
+          paddingRight: 16,
+        }}
+      >
         <button
           style={{
             width: 32,
             height: 32,
-            borderRadius: 6,
-            background: 'var(--surface)',
-            border: '1px solid var(--border)',
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            fontSize: 14,
+            fontSize: 18,
             color: 'var(--text-muted)',
             cursor: 'pointer',
-            marginRight: 10,
+            marginRight: 20,
             flexShrink: 0,
           }}
         >
           ⚙️
         </button>
-        <div style={{ width: 26, height: 26, background: 'transparent', border: '2px solid var(--pixel-yellow)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 14, color: 'var(--pixel-yellow)', fontFamily: 'Courier New, monospace' }}>
-          B
-        </div>
-        <div style={{ marginLeft: 10, fontSize: 16, fontWeight: 800, letterSpacing: 1, fontFamily: 'Courier New, monospace' }}>
-          BitPad
-        </div>
+        {/* empty space where the app name used to be */}
+        <div style={{ flex: 1 }} />
       </div>
 
-      {/* Search */}
-      <div style={{ paddingTop: 12, paddingRight: 16, paddingBottom: 12, paddingLeft: 16 }}>
-        <input type="text" placeholder="Search" style={{ width: '100%', paddingTop: 8, paddingRight: 12, paddingBottom: 8, paddingLeft: 12, fontSize: 12, fontFamily: 'Courier New, monospace', border: '2px solid var(--border)', borderRadius: 4, background: 'var(--surface)', color: 'var(--text)' }} />
+      {/* Search — no top border gap, touches the header area */}
+      <div style={{ paddingTop: 8, paddingRight: 16, paddingBottom: 12, paddingLeft: 16 }}>
+        <input
+          type="text"
+          placeholder="Search"
+          style={{
+            width: '100%',
+            paddingTop: 10,
+            paddingRight: 12,
+            paddingBottom: 10,
+            paddingLeft: 12,
+            fontSize: 14,
+            fontFamily: 'var(--font-ui)',
+            border: '1px solid var(--border)',
+            borderRadius: 8,
+            background: 'var(--surface)',
+            color: 'var(--text)',
+          }}
+        />
       </div>
 
       {/* Navigation */}
-      <nav style={{ paddingTop: 8, paddingRight: 16, paddingBottom: 8, paddingLeft: 16, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <nav
+        style={{
+          paddingTop: 0,
+          paddingRight: 16,
+          paddingBottom: 8,
+          paddingLeft: 16,
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 6,
+        }}
+      >
         {NAV_ITEMS.map((item) => (
-          <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8, paddingRight: 12, paddingBottom: 8, paddingLeft: 12, borderRadius: 4, color: item.id === activeNav ? 'var(--text)' : 'var(--text-muted)', cursor: 'pointer', fontSize: 13, fontWeight: 700, fontFamily: 'Courier New, monospace', background: item.id === activeNav ? 'var(--surface)' : 'transparent', border: item.id === activeNav ? '2px solid var(--pixel-yellow)' : '2px solid transparent' }} onClick={() => onNavSelect(item.id)}>
-            <span style={{ fontSize: 16 }}>{item.icon}</span>
+          <div
+            key={item.id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              paddingTop: 10,
+              paddingRight: 12,
+              paddingBottom: 10,
+              paddingLeft: 12,
+              borderRadius: 10,
+              color:
+                item.id === activeNav ? 'var(--text)' : 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: 15,
+              fontWeight: 700,
+              fontFamily: 'var(--font-ui)',
+              background:
+                item.id === activeNav ? 'var(--surface-lift)' : 'transparent',
+              border:
+                item.id === activeNav
+                  ? '1px solid var(--border-focus)'
+                  : '1px solid transparent',
+            }}
+            onClick={() => onNavSelect(item.id)}
+          >
+            <span style={{ fontSize: 18 }}>{item.icon}</span>
             {item.label}
           </div>
         ))}
       </nav>
 
-      {/* Folders */}
+      {/* Folders — "+" sign beside the label, no separate button */}
       <div style={{ paddingTop: 16, paddingRight: 16, paddingBottom: 8, paddingLeft: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 10 }}>
-          <div style={{ width: 14, height: 14, background: 'var(--pixel-yellow)', borderRadius: 2 }} />
-          <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Folders</span>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 10,
+            cursor: 'pointer',
+          }}
+          onClick={() => {
+            const id = onNew({ title: 'New Folder' });
+            setActiveNote(id);
+          }}
+        >
+          <span style={{ fontSize: 16 }}>+</span>
+          <span style={{
+            fontSize: 12,
+            color: 'var(--text-muted)',
+            fontWeight: 700,
+            textTransform: 'uppercase',
+            letterSpacing: 1,
+          }}>
+            Folders
+          </span>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <button onClick={() => { const id = onNew({ title: 'New Folder' }); setActiveNote(id); }} style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 8, paddingRight: 12, paddingBottom: 8, paddingLeft: 12, border: '2px solid var(--surface)', borderRadius: 4, background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'Courier New, monospace', width: '100%', textAlign: 'left' }}><span style={{ fontSize: 14 }}>+</span> New Folder</button>
+          {notes
+            .filter((n) => n.title.startsWith('Folder'))
+            .map((folder) => (
+              <div
+                key={folder.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingTop: 8,
+                  paddingRight: 12,
+                  paddingBottom: 8,
+                  paddingLeft: 12,
+                  borderRadius: 8,
+                  color: 'var(--text-muted)',
+                  fontSize: 14,
+                  fontFamily: 'var(--font-ui)',
+                  cursor: 'pointer',
+                  background:
+                    activeId === folder.id ? 'var(--surface-lift)' : 'transparent',
+                  border:
+                    activeId === folder.id
+                      ? '1px solid var(--border-focus)'
+                      : '1px solid transparent',
+                }}
+                onClick={() => onSelect(folder.id)}
+              >
+                <span style={{ fontSize: 16 }}>📁</span>
+                {folder.title}
+              </div>
+            ))}
         </div>
       </div>
 
       {/* Notes list */}
       <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
         {notes.length === 0 ? (
-          <div style={{ paddingTop: 24, paddingRight: 16, paddingBottom: 24, paddingLeft: 16, color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', fontFamily: 'Courier New, monospace' }}>No notes yet</div>
+          <div
+            style={{
+              paddingTop: 24,
+              paddingRight: 16,
+              paddingBottom: 24,
+              paddingLeft: 16,
+              color: 'var(--text-muted)',
+              fontSize: 13,
+              textAlign: 'center',
+              fontFamily: 'var(--font-ui)',
+            }}
+          >
+            No notes yet
+          </div>
         ) : (
           notes.map((note) => (
-            <div key={note.id} style={{ marginBottom: 6 }}>
+            <div key={note.id} style={{ marginBottom: 8 }}>
               {editingId === note.id ? (
-                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <input
                     autoFocus
                     value={draft}
@@ -130,20 +249,20 @@ export default function Sidebar({
                     style={{
                       flex: 1,
                       fontSize: 13,
-                      fontFamily: 'Courier New, monospace',
-                      border: '2px solid var(--border-focus)',
-                      borderRadius: 4,
+                      fontFamily: 'var(--font-ui)',
+                      border: '1px solid var(--border-focus)',
+                      borderRadius: 6,
                       background: 'var(--surface)',
                       color: 'var(--text)',
-                      padding: '2px 6px',
+                      padding: '6px 10px',
                     }}
                   />
                   <button
                     onClick={commitRename}
                     style={{
-                      padding: '2px 8px',
-                      border: '2px solid var(--pixel-yellow)',
-                      borderRadius: 4,
+                      padding: '6px 10px',
+                      border: '1px solid var(--pixel-yellow)',
+                      borderRadius: 6,
                       color: 'var(--pixel-yellow)',
                       background: 'transparent',
                       fontWeight: 800,
@@ -156,9 +275,9 @@ export default function Sidebar({
                   <button
                     onClick={cancelRename}
                     style={{
-                      padding: '2px 8px',
-                      border: '2px solid var(--border)',
-                      borderRadius: 4,
+                      padding: '6px 10px',
+                      border: '1px solid var(--border)',
+                      borderRadius: 6,
                       color: 'var(--text-muted)',
                       background: 'transparent',
                       fontWeight: 800,
@@ -182,20 +301,25 @@ export default function Sidebar({
                   }}
                   style={{
                     width: '100%',
-                    padding: 10,
-                    background: note.id === activeId ? 'var(--surface)' : 'transparent',
-                    border: note.id === activeId ? '2px solid var(--pixel-yellow)' : '2px solid transparent',
-                    color: note.id === activeId ? 'var(--text)' : 'var(--text)',
+                    padding: 12,
+                    background:
+                      note.id === activeId ? 'var(--surface-lift)' : 'transparent',
+                    border:
+                      note.id === activeId
+                        ? '1px solid var(--border-focus)'
+                        : '1px solid transparent',
+                    color: 'var(--text)',
                     textAlign: 'left',
-                    fontSize: 13,
+                    fontSize: 15,
                     fontWeight: 700,
-                    fontFamily: 'Courier New, monospace',
+                    fontFamily: 'var(--font-ui)',
                     cursor: 'pointer',
-                    borderRadius: 4,
+                    borderRadius: 10,
                     whiteSpace: 'nowrap',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     position: 'relative',
+                    animation: 'bounceIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1)',
                   }}
                 >
                   {note.title || 'Untitled'}
@@ -206,10 +330,38 @@ export default function Sidebar({
         )}
       </div>
 
-      {/* Footer: New note + delete hint */}
-      <div style={{ paddingTop: 12, paddingRight: 16, paddingBottom: 12, paddingLeft: 16, borderTop: '2px solid var(--surface)' }}>
-        <button onClick={() => { const id = onNew({ title: 'Untitled Note' }); setActiveNote(id); }} style={{ width: '100%', paddingTop: 10, paddingRight: 12, paddingBottom: 10, paddingLeft: 12, background: 'transparent', border: '2px solid var(--pixel-yellow)', borderRadius: 4, color: 'var(--pixel-yellow)', textAlign: 'left', fontSize: 12, fontWeight: 800, fontFamily: 'Courier New, monospace', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}><span style={{ fontSize: 16 }}>+</span> New Note</button>
-        <div style={{ marginTop: 8, fontSize: 10, color: 'var(--text-dim)', fontFamily: 'Courier New, monospace' }}>Right-click to delete</div>
+      {/* Footer: New note */}
+      <div style={{ paddingTop: 12, paddingRight: 16, paddingBottom: 16, paddingLeft: 16 }}>
+        <button
+          onClick={() => {
+            const id = onNew({ title: 'Untitled Note' });
+            setActiveNote(id);
+          }}
+          style={{
+            width: '100%',
+            paddingTop: 10,
+            paddingRight: 12,
+            paddingBottom: 10,
+            paddingLeft: 12,
+            background: 'transparent',
+            border: '1px solid var(--pixel-yellow)',
+            borderRadius: 10,
+            color: 'var(--pixel-yellow)',
+            textAlign: 'left',
+            fontSize: 13,
+            fontWeight: 800,
+            fontFamily: 'var(--font-pixel)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <span style={{ fontSize: 16 }}>+</span> New Note
+        </button>
+        <div style={{ marginTop: 8, fontSize: 11, color: 'var(--text-dim)', fontFamily: 'var(--font-ui)' }}>
+          Right-click to delete
+        </div>
       </div>
     </aside>
   );

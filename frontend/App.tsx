@@ -218,7 +218,6 @@ export default function App() {
             style={{
               height: 56,
               background: 'var(--bg)',
-              borderBottom: '1px solid var(--surface)',
               display: 'flex',
               alignItems: 'center',
               gap: 12,
@@ -226,10 +225,10 @@ export default function App() {
               flexShrink: 0,
             }}
           >
-            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, color: 'var(--text-muted)', cursor: 'pointer' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'transparent', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: 'var(--text-muted)', cursor: 'pointer' }}>
               🔔
             </div>
-            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, color: 'var(--text-muted)', cursor: 'pointer' }}>
+            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'transparent', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, color: 'var(--text-muted)', cursor: 'pointer' }}>
               ⋮
             </div>
             <div style={{ flex: 1 }}></div>
@@ -246,9 +245,9 @@ export default function App() {
                 borderRadius: 10,
                 fontWeight: 800,
                 fontSize: 13,
+                fontFamily: 'var(--font-pixel)',
                 cursor: 'pointer',
-                fontFamily: 'Courier New, monospace',
-                boxShadow: '0 4px 12px rgba(255, 215, 0, 0.35)',
+                boxShadow: '0 4px 12px rgba(251, 191, 36, 0.4)',
               }}
             >
               <span style={{ fontSize: 16 }}>+</span> New

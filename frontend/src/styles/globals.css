@@ -1,30 +1,51 @@
-/* frontend/src/styles/globals.css — Paleto 16-color fantasy theme (pixel retro RPG) */
-/* Colors sourced from shared/src (THEME + PALETTE) so the theme lives in one place. */
+/* frontend/src/styles/globals.css — Codédex dark theme + bouncy animations */
+/* Only buttons use the pixel font; body/sub-nav use normal text. */
 
 :root {
-  /* Fantasy theme (shared/src THEME) */
-  --bg: #2A1F2E;          /* deep fantasy purple background */
-  --surface: #3A2F4A;     /* card surface */
-  --surface-lift: #4A3E5E; /* raised surface */
-  --border: #5A4A6A;      /* muted border */
-  --border-focus: #DA70D6; /* magic violet focus border */
-  --text: #F0E6D2;        /* parchment text */
-  --text-muted: #B9A8B8;  /* muted text */
-  --text-dim: #6A3D7A;    /* dim text */
-  --accent: #DA70D6;      /* magic violet accent */
-  --accent-dim: #6A3D7A;  /* dim accent */
-  --accent-glow: rgba(218, 112, 214, 0.25);
+  /* Codédex-style dark theme — not too dark, not too white */
+  --bg: #121214;            /* deep dark background */
+  --surface: #1e1e26;       /* card surface */
+  --surface-lift: #2a2a36;  /* raised surface */
+  --border: #2d2d3a;        /* single border between sidebar & main */
+  --border-focus: #a855f7;  /* violet focus / active */
+  --text: #e8e8ea;          /* body text */
+  --text-muted: #94a3b8;    /* muted / sub text */
+  --text-dim: #64748b;      /* dim text */
+  --accent: #a855f7;        /* violet accent */
+  --accent-glow: rgba(168, 85, 247, 0.15);
 
-  /* Pixel accent (gold) */
-  --pixel-yellow: #FFD700;
-  --pixel-yellow-dim: #B3942B;
+  /* Pixel accent (amber) for primary actions */
+  --pixel-yellow: #fbbf24;
+  --pixel-yellow-dim: #d97706;
 
   /* Canvas */
-  --canvas-bg: #000000;   /* pure black drawing canvas */
+  --canvas-bg: #000000;
 
-  /* Pixel font stack */
+  /* Fonts: normal text everywhere, pixel font ONLY on buttons */
   --font-pixel: 'Courier New', 'Courier', monospace;
-  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, 'Inter', sans-serif;
+}
+
+/* Bouncy entrance animation */
+@keyframes bounceIn {
+  0% { transform: scale(0.85); opacity: 0; }
+  60% { transform: scale(1.08); opacity: 0.8; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes bounceInStagger {
+  0% { transform: translateY(12px) scale(0.95); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes hoverLift {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-4px); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 rgba(168, 85, 247, 0); }
+  50% { box-shadow: 0 0 16px rgba(168, 85, 247, 0.35); }
 }
 
 * {
@@ -39,12 +60,14 @@ html, body, #root {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
+  font-size: 15px;         /* bigger base text */
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
 body {
-  font-family: var(--font-pixel);
+  font-family: var(--font-ui);
+  font-size: 15px;
 }
 
 button {
@@ -60,76 +83,140 @@ a {
   text-decoration: none;
 }
 
-/* Pixel button base */
-.btn-pixel {
-  font-family: inherit;
-  font-size: 12px;
+/* Pixel font ONLY on buttons */
+button {
+  font-family: var(--font-pixel);
   font-weight: 700;
   letter-spacing: 0.5px;
-  border: 2px solid var(--border);
-  border-radius: 4px;
+}
+
+/* Button base — pixel font, bouncy */
+.btn {
+  font-family: var(--font-pixel);
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 8px;
   background: var(--surface);
+  border: 1px solid var(--border);
   color: var(--text);
   cursor: pointer;
-  transition: all 0.1s;
+  transition: all 0.15s;
+  animation: bounceIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.btn-pixel:hover {
-  border-color: var(--border-focus);
+.btn:hover {
   background: var(--surface-lift);
+  border-color: var(--border-focus);
+  transform: translateY(-2px);
 }
 
-.btn-pixel:active {
+.btn:active {
   transform: translateY(1px);
-  border-color: var(--text);
-  background: var(--border);
 }
 
-.btn-pixel.primary {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: transparent;
-}
-
-.btn-pixel.primary:hover {
-  border-color: var(--accent);
+.btn.primary {
+  background: var(--pixel-yellow);
   color: #000;
-  background: var(--accent);
+  border-color: var(--pixel-yellow);
 }
 
-.btn-pixel.primary:active {
-  background: var(--accent-dim);
-  border-color: var(--accent-dim);
+.btn.primary:hover {
+  background: #fff;
+  transform: translateY(-2px);
+  box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
+}
+
+.btn.primary:active {
+  background: var(--pixel-yellow-dim);
+  transform: translateY(1px);
 }
 
 /* Pixel input */
-.input-pixel {
-  font-family: inherit;
+.input {
+  font-family: var(--font-pixel);
   font-size: 13px;
-  border: 2px solid var(--border);
-  border-radius: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text);
-  padding: 8px 12px;
+  padding: 10px 14px;
 }
 
-.input-pixel:focus {
+.input:focus {
   outline: none;
   border-color: var(--border-focus);
 }
 
-/* Pixel card */
-.card-pixel {
+/* Card — bigger text, bouncy */
+.card {
   background: var(--surface);
-  border: 2px solid var(--border);
-  border-radius: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
   overflow: hidden;
-  transition: all 0.15s;
+  transition: all 0.2s;
+  animation: bounceInStagger 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-.card-pixel:hover {
+.card:hover {
   border-color: var(--border-focus);
-  transform: translateY(-2px);
+  transform: translateY(-4px);
+  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
+}
+
+.card-thumb {
+  height: 120px;
+  border-radius: 8px;
+  background: var(--canvas-bg);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 32px;
+}
+
+.card-title {
+  font-size: 16px;          /* bigger than before */
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 10px;
+}
+
+.card-meta {
+  font-size: 12px;          /* readable sub text */
+  color: var(--text-muted);
+}
+
+/* Text utilities — normal font, larger sizes */
+.text-xs { font-size: 12px; }
+.text-sm { font-size: 14px; }
+.text-base { font-size: 16px; }
+.text-lg { font-size: 20px; }
+.text-xl { font-size: 26px; }
+.text-2xl { font-size: 34px; }
+
+.font-bold { font-weight: 700; }
+.text-muted { color: var(--text-muted); }
+.text-dim { color: var(--text-dim); }
+
+/* Section header — small caps style, normal font */
+.section-header {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 12px;
+}
+
+/* Glass-morphism panel */
+.glass-panel {
+  background: rgba(30, 30, 38, 0.6);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }
 
 /* Scrollbar */
@@ -149,22 +236,7 @@ a {
   background: var(--border-focus);
 }
 
-/* Pixel text utilities */
-.text-pixel {
-  font-family: var(--font-pixel);
-  letter-spacing: 1px;
-}
-
-.text-xs { font-size: 11px; }
-.text-sm { font-size: 13px; }
-.text-base { font-size: 15px; }
-.text-lg { font-size: 18px; }
-.text-xl { font-size: 22px; }
-.text-2xl { font-size: 30px; }
-
-.font-bold { font-weight: 800; }
-
-/* Scanline effect for retro feel */
+/* Scanline effect */
 .scanlines {
   background: linear-gradient(
     to bottom,
@@ -174,13 +246,4 @@ a {
     rgba(0,0,0,0.15)
   );
   background-size: 100% 4px;
-}
-
-/* Glass-morphism panel (Notability-style tool kit) */
-.glass-panel {
-  background: rgba(58, 47, 74, 0.55);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
 }

@@ -1,4 +1,4 @@
-/* frontend/src/components/Home.tsx — Notability home dashboard */
+/* frontend/src/components/Home.tsx — Notability home dashboard (Codédex dark theme) */
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import type { Note } from '@/types';
@@ -33,9 +33,9 @@ export default function Home({
 
   const quickActions = [
     { label: 'Create a whiteboard', icon: '📋', accent: 'var(--border-focus)' },
-    { label: 'Record a lecture', icon: '🎙️', accent: '#DA70D6' },
+    { label: 'Record a lecture', icon: '🎙️', accent: '#a855f7' },
     { label: 'Import a file', icon: '📥', accent: '#6699FF' },
-    { label: 'Find a template', icon: '📄', accent: '#FFD700' },
+    { label: 'Find a template', icon: '📄', accent: '#fbbf24' },
   ];
 
   const topics = [
@@ -53,7 +53,7 @@ export default function Home({
         background: 'var(--bg)',
         color: 'var(--text)',
         overflow: 'hidden',
-        fontFamily: 'Courier New, monospace',
+        fontFamily: 'var(--font-ui)',
       }}
     >
       {/* Scrollable dashboard body */}
@@ -70,20 +70,20 @@ export default function Home({
         >
           <div
             style={{
-              width: 56,
-              height: 56,
-              borderRadius: 14,
-              background: 'rgba(218, 112, 214, 0.12)',
-              border: '1px solid rgba(218, 112, 214, 0.35)',
+              width: 64,
+              height: 64,
+              borderRadius: 16,
+              background: 'rgba(168, 85, 247, 0.12)',
+              border: '1px solid rgba(168, 85, 247, 0.3)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              fontSize: 26,
+              fontSize: 30,
             }}
           >
             📓
           </div>
-          <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: -0.5 }}>{dateStr}</div>
+          <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: -0.5 }}>{dateStr}</div>
         </div>
 
         {/* Quick action cards */}
@@ -98,33 +98,32 @@ export default function Home({
           {quickActions.map((a) => (
             <button
               key={a.label}
+              className="btn"
               onClick={handleNewNote}
               style={{
-                borderRadius: 12,
-                background: 'rgba(255,255,255,0.04)',
+                borderRadius: 14,
+                background: 'rgba(255,255,255,0.03)',
                 border: `1px solid ${a.accent}`,
                 display: 'flex',
                 flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 10,
-                padding: 20,
+                padding: 24,
                 color: 'var(--text)',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
-                fontFamily: 'Courier New, monospace',
+                fontSize: 14,
               }}
               onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.08)';
-                e.currentTarget.style.transform = 'translateY(-2px)';
+                e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
+                e.currentTarget.style.transform = 'translateY(-4px)';
               }}
               onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.04)';
+                e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
                 e.currentTarget.style.transform = 'translateY(0)';
               }}
             >
-              <div style={{ fontSize: 30 }}>{a.icon}</div>
-              <div style={{ fontSize: 13, fontWeight: 700, textAlign: 'center', lineHeight: 1.3 }}>{a.label}</div>
+              <div style={{ fontSize: 34 }}>{a.icon}</div>
+              <div style={{ fontSize: 15, fontWeight: 700, textAlign: 'center', lineHeight: 1.3 }}>{a.label}</div>
             </button>
           ))}
         </div>
@@ -132,46 +131,41 @@ export default function Home({
         {/* Featured banner */}
         <div
           style={{
-            borderRadius: 16,
-            background: 'linear-gradient(135deg, rgba(42,31,46,0.9), rgba(218,112,214,0.15))',
-            border: '1px solid rgba(218, 112, 214, 0.25)',
-            padding: '28px 32px',
+            borderRadius: 20,
+            background: 'linear-gradient(135deg, rgba(18, 18, 20, 0.9), rgba(168, 85, 247, 0.1))',
+            border: '1px solid rgba(168, 85, 247, 0.2)',
+            padding: '32px 40px',
             display: 'flex',
             alignItems: 'center',
-            gap: 24,
+            gap: 32,
             marginBottom: 40,
           }}
         >
           <div
             style={{
-              width: 200,
-              height: 140,
-              borderRadius: 10,
+              width: 220,
+              height: 150,
+              borderRadius: 14,
               background:
-                'url("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=400&q=80") center/cover no-repeat',
-              border: '1px solid rgba(255,255,255,0.15)',
+                'url("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=500&q=80") center/cover no-repeat',
+              border: '1px solid rgba(255,255,255,0.1)',
               flexShrink: 0,
             }}
           />
           <div>
-            <div style={{ fontSize: 18, fontWeight: 800, marginBottom: 6 }}>Your 2026 Inksights</div>
-            <div style={{ fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.4, maxWidth: 300 }}>
+            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>Your 2026 Inksights</div>
+            <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5, maxWidth: 320 }}>
               Look back at your year and discover which animal shares your habits.
             </div>
           </div>
           <button
+            className="btn btn-primary"
             onClick={handleNewNote}
             style={{
               marginLeft: 'auto',
-              padding: '10px 18px',
-              borderRadius: 8,
-              background: 'var(--pixel-yellow)',
-              color: '#000',
-              border: 'none',
-              fontWeight: 800,
-              fontSize: 12,
-              cursor: 'pointer',
-              fontFamily: 'Courier New, monospace',
+              padding: '12px 22px',
+              borderRadius: 10,
+              fontSize: 13,
             }}
           >
             See your year
@@ -179,9 +173,7 @@ export default function Home({
         </div>
 
         {/* Up next to learn */}
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: 700, marginBottom: 14 }}>
-          Up next to learn
-        </div>
+        <div className="section-header">Up next to learn</div>
         <div
           style={{
             display: 'grid',
@@ -193,6 +185,7 @@ export default function Home({
           {topics.map((t, i) => (
             <button
               key={t.title}
+              className="btn"
               onClick={handleNewNote}
               style={{
                 borderRadius: 12,
@@ -201,25 +194,23 @@ export default function Home({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 14,
-                padding: 16,
+                padding: 18,
                 color: 'var(--text)',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
-                fontFamily: 'Courier New, monospace',
+                fontSize: 14,
               }}
               onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-focus)'; }}
               onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; }}
             >
               <div
                 style={{
-                  width: 32,
-                  height: 32,
-                  borderRadius: 6,
-                  background: i % 2 === 0 ? 'var(--border-focus)' : '#DA70D6',
+                  width: 36,
+                  height: 36,
+                  borderRadius: 8,
+                  background: i % 2 === 0 ? 'var(--border-focus)' : '#a855f7',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 12,
+                  fontSize: 14,
                   color: '#000',
                   flexShrink: 0,
                 }}
@@ -227,21 +218,21 @@ export default function Home({
                 {i % 2 === 0 ? 'P' : 'P'}
               </div>
               <div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 2 }}>{t.tag}</div>
-                <div style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.3 }}>{t.title}</div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{t.subtitle}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>{t.tag}</div>
+                <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{t.title}</div>
+                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t.subtitle}</div>
               </div>
               <div
                 style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: 5,
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
                   background: 'var(--surface)',
                   border: '1px solid var(--border)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 10,
+                  fontSize: 12,
                   marginLeft: 'auto',
                 }}
               >
@@ -252,23 +243,21 @@ export default function Home({
         </div>
 
         {/* Recent notes */}
-        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: 700, marginBottom: 14 }}>
-          Recent notes
-        </div>
+        <div className="section-header">Recent notes</div>
         {notes.length === 0 ? (
           <div
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: 10,
-              padding: '40px 24px',
+              gap: 12,
+              padding: '48px 24px',
               color: 'var(--text-muted)',
             }}
           >
-            <div style={{ fontSize: 36 }}>📭</div>
-            <div style={{ fontSize: 14, fontWeight: 700 }}>No notes yet</div>
-            <div style={{ fontSize: 12, textAlign: 'center', maxWidth: 300 }}>
+            <div style={{ fontSize: 40 }}>📭</div>
+            <div style={{ fontSize: 17, fontWeight: 700 }}>No notes yet</div>
+            <div style={{ fontSize: 14, textAlign: 'center', maxWidth: 320 }}>
               Create your first note from the cards above or the + New button.
             </div>
           </div>
@@ -276,64 +265,20 @@ export default function Home({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
               gap: 16,
             }}
           >
             {notes.map((note: Note) => (
               <button
                 key={note.id}
+                className="card"
                 onClick={() => onNoteSelect(note.id)}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                  padding: 16,
-                  background: 'var(--surface)',
-                  border: '2px solid var(--border)',
-                  borderRadius: 6,
-                  color: 'var(--text)',
-                  cursor: 'pointer',
-                  transition: 'all 0.15s',
-                  fontFamily: 'Courier New, monospace',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--border-focus)';
-                  e.currentTarget.style.transform = 'translateY(-2px)';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = 'var(--border)';
-                  e.currentTarget.style.transform = 'translateY(0)';
-                }}
+                style={{ animationDelay: `${notes.indexOf(note) * 0.08}s` }}
               >
-                <div
-                  style={{
-                    height: 120,
-                    borderRadius: 8,
-                    background: 'var(--canvas-bg)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 32,
-                  }}
-                >
-                  📄
-                </div>
-                <div
-                  style={{
-                    fontWeight: 800,
-                    fontSize: 15,
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                  }}
-                >
-                  {note.title || 'Untitled'}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                  {new Date(note.updatedAt).toLocaleDateString()}
-                </div>
+                <div className="card-thumb">📄</div>
+                <div className="card-title">{note.title || 'Untitled'}</div>
+                <div className="card-meta">{new Date(note.updatedAt).toLocaleDateString()}</div>
               </button>
             ))}
           </div>
