@@ -8,6 +8,7 @@ import Canvas from '@/components/Canvas';
 import ToolKit from '@/components/ToolKit';
 import Home from '@/components/Home';
 import Gallery from '@/components/Gallery';
+import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
 
 export default function App() {
@@ -24,7 +25,7 @@ export default function App() {
   const [initialized, setInitialized] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
-  const [view, setView] = useState<'home' | 'canvas' | 'gallery'>('home');
+  const [view, setView] = useState<'home' | 'canvas' | 'gallery' | 'notes'>('home');
 
   /* Cloud sync (iCloud equivalent): push local notes, pull cloud notes,
    * last-write-wins by updatedAt. No-op unless Supabase env is configured. */
@@ -144,7 +145,11 @@ export default function App() {
   }, [syncFromCloud]);
 
   const selectNote = (id: string | null) => {
-    if (!id) return;
+    if (!id) {
+      setView('home');
+      setActiveNote(null);
+      return;
+    }
     setView('canvas');
     void (async () => {
       try {
@@ -193,13 +198,14 @@ export default function App() {
       setActiveNote(null);
       setView('home');
     } else if (id === 'notes') {
-      setView(activeNoteId ? 'canvas' : 'home');
+      setView('notes');
     } else if (id === 'gallery') {
       setView('gallery');
     }
   };
 
   const isCanvasView = view === 'canvas' && !!activeNoteId;
+  const isNotesView = view === 'notes';
 
   return (
     <ErrorBoundary>
@@ -207,7 +213,7 @@ export default function App() {
         <Sidebar
           notes={notes}
           activeId={activeNoteId ?? ''}
-          activeNav={view === 'canvas' ? 'notes' : view}
+          activeNav={view === 'canvas' || view === 'notes' ? 'notes' : view}
           onSelect={selectNote}
           onNew={addNote}
           onNavSelect={handleNav}
@@ -232,6 +238,27 @@ export default function App() {
               ⋮
             </div>
             <div style={{ flex: 1 }}></div>
+            {isCanvasView ? (
+              <button
+                onClick={() => setView('notes')}
+                style={{
+                  padding: '10px 16px',
+                  borderRadius: 10,
+                  background: 'transparent',
+                  color: 'var(--text-muted)',
+                  border: '1px solid var(--border)',
+                  fontWeight: 800,
+                  fontSize: 13,
+                  fontFamily: 'var(--font-ui)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span style={{ fontSize: 16 }}>📋</span> Notes
+              </button>
+            ) : null}
             <button
               onClick={handleNewNote}
               style={{
@@ -263,6 +290,8 @@ export default function App() {
               </>
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={selectNote} />
+            ) : isNotesView ? (
+              <NotesList notes={notes} onNoteSelect={selectNote} onCreateNote={handleNewNote} />
             ) : (
               <Home notes={notes} onNoteSelect={selectNote} onCreateNote={handleNewNote} />
             )}
