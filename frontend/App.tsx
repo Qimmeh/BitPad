@@ -1,10 +1,11 @@
-/* frontend/App.tsx — root app: sidebar + canvas workspace */
+/* frontend/App.tsx — root app: home page + sidebar + canvas workspace */
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
 import Toolbar from '@/components/Toolbar';
+import Home from '@/components/Home';
 
 export default function App() {
   const {
@@ -83,8 +84,14 @@ export default function App() {
     <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       <Sidebar notes={notes} activeId={activeNoteId ?? ''} onSelect={selectNote} onNew={addNote} />
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <Toolbar />
-        <Canvas />
+        {activeNoteId ? (
+          <>
+            <Toolbar />
+            <Canvas />
+          </>
+        ) : (
+          <Home />
+        )}
       </div>
     </div>
   );
