@@ -1,15 +1,14 @@
-/* frontend/src/components/Home.tsx — BitPad home page / dashboard.
- *
- * Pixel retro RPG theme (Paleto 16-color palette). Shows when no note is
- * selected, with welcome messaging, quick actions, and recent notes.
- */
+/* frontend/src/components/Home.tsx — Notability-style note grid (All Notes view) */
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import type { Note } from '@/types';
 
-export default function Home() {
+export default function Home({
+  notes,
+}: {
+  notes: Note[];
+}) {
   const {
-    notes,
     addNote,
     setActiveNote,
     setStrokes,
@@ -30,314 +29,103 @@ export default function Home() {
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: '#2A1F2E',
-        color: '#F0E6D2',
+        background: '#0a0a0a',
+        color: '#e0e0e0',
         overflow: 'hidden',
+        fontFamily: 'Courier New, monospace',
       }}
     >
-      {/* Header */}
+      {/* Header: search + New button */}
       <header
         style={{
-          height: 72,
-          background: '#3A2F4A',
-          borderBottom: '2px solid #5A4A6A',
+          height: 56,
+          background: '#0a0a0a',
+          borderBottom: '2px solid #1a1a1a',
           display: 'flex',
           alignItems: 'center',
-          padding: '0 24px',
+          gap: 12,
+          padding: '0 20px',
+          flexShrink: 0,
         }}
       >
-        <div
+        <div style={{ flex: 1 }}>
+          <input
+            type="text"
+            placeholder="Search notes"
+            style={{
+              width: '100%',
+              padding: '8px 12px',
+              fontSize: 13,
+              fontFamily: 'Courier New, monospace',
+              border: '2px solid #333333',
+              borderRadius: 4,
+              background: '#141414',
+              color: '#e0e0e0',
+            }}
+          />
+        </div>
+        <button
+          onClick={handleNewNote}
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
+            gap: 6,
+            padding: '8px 16px',
+            background: 'transparent',
+            color: '#ffd23d',
+            border: '2px solid #ffd23d',
+            borderRadius: 4,
+            fontWeight: 800,
+            fontSize: 12,
+            cursor: 'pointer',
           }}
         >
-          <div
-            style={{
-              width: 32,
-              height: 32,
-              background: '#DA70D6',
-              border: '2px solid #F0E6D2',
-              borderRadius: 6,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: 18,
-              color: '#2A1F2E',
-              boxShadow: '0 4px 0 #1A121E',
-            }}
-          >
-            B
-          </div>
-          <div>
-            <div style={{ fontWeight: 800, fontSize: 20, letterSpacing: 1 }}>BitPad</div>
-            <div style={{ fontSize: 11, color: '#B9A8B8', textTransform: 'uppercase', letterSpacing: 1 }}>
-              pixel notes • fantasy RPG
-            </div>
-          </div>
-        </div>
+          <span style={{ fontSize: 16 }}>+</span> New Note
+        </button>
       </header>
 
-      {/* Main content */}
+      {/* Main: notes grid */}
       <main
         style={{
           flex: 1,
-          padding: 40,
+          padding: 24,
           overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 32,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+          gap: 20,
         }}
       >
-        {/* Welcome section */}
-        <section
-          style={{
-            maxWidth: 700,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-          }}
-        >
+        {notes.length === 0 ? (
           <div
             style={{
-              fontSize: 32,
-              fontWeight: 800,
-              letterSpacing: -1,
-              background: 'linear-gradient(135deg, #DA70D6, #FFB6C1)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}
-          >
-            Welcome to BitPad
-          </div>
-          <p style={{ fontSize: 16, color: '#B9A8B8', lineHeight: 1.6, maxWidth: 600 }}>
-            Your pixel-art notebook for fantasy adventures. Draw, jot, and organize your notes
-            with the Paleto 16-color palette. Everything saves locally first — offline, always.
-          </p>
-
-          <div
-            style={{
+              gridColumn: '1 / -1',
               display: 'flex',
-              gap: 12,
-              marginTop: 8,
-            }}
-          >
-            <button
-              onClick={handleNewNote}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '12px 24px',
-                background: '#DA70D6',
-                color: '#2A1F2E',
-                border: '2px solid #F0E6D2',
-                borderRadius: 8,
-                fontWeight: 800,
-                fontSize: 14,
-                cursor: 'pointer',
-                boxShadow: '0 4px 0 #6A3D7A',
-                transition: 'transform 0.1s',
-              }}
-              onMouseDown={(e) => {
-                e.currentTarget.style.transform = 'translateY(2px)';
-                e.currentTarget.style.boxShadow = '0 2px 0 #6A3D7A';
-              }}
-              onMouseUp={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = '0 4px 0 #6A3D7A';
-              }}
-            >
-              <span style={{ fontSize: 18 }}>＋</span> New Note
-            </button>
-            <button
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                padding: '12px 20px',
-                background: '#3A2F4A',
-                color: '#F0E6D2',
-                border: '2px solid #5A4A6A',
-                borderRadius: 8,
-                fontWeight: 700,
-                fontSize: 13,
-                cursor: 'pointer',
-                boxShadow: '0 4px 0 #1A121E',
-              }}
-            >
-              <span style={{ fontSize: 16 }}>📖</span> Tour
-            </button>
-          </div>
-        </section>
-
-        {/* Quick actions */}
-        <section
-          style={{
-            width: '100%',
-            maxWidth: 700,
-          }}
-        >
-          <h2 style={{ fontSize: 18, fontWeight: 800, color: '#DA70D6', marginBottom: 16 }}>
-            Quick Start
-          </h2>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-              gap: 16,
-            }}
-          >
-            <QuickActionCard
-              title="Draw a sketch"
-              desc="Pick a color from the Paleto palette and start drawing on the canvas."
-              icon="🎨"
-              onClick={handleNewNote}
-            />
-            <QuickActionCard
-              title="Take notes"
-              desc="Jot down ideas, quest logs, or story fragments. Everything saves locally."
-              icon="📝"
-              onClick={handleNewNote}
-            />
-            <QuickActionCard
-              title="Export & share"
-              desc="Export your note as JSON or PNG to share with your party."
-              icon="📤"
-              onClick={handleNewNote}
-            />
-          </div>
-        </section>
-
-        {/* Recent notes */}
-        <section
-          style={{
-            width: '100%',
-            maxWidth: 700,
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'space-between',
-              marginBottom: 16,
+              gap: 12,
+              padding: '80px 24px',
+              color: '#666666',
             }}
           >
-            <h2 style={{ fontSize: 18, fontWeight: 800, color: '#DA70D6' }}>Recent Notes</h2>
-            {notes.length === 0 && (
-              <span style={{ fontSize: 12, color: '#B9A8B8' }}>No notes yet</span>
-            )}
-          </div>
-
-          {notes.length === 0 ? (
-            <EmptyState />
-          ) : (
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))',
-                gap: 16,
-              }}
-            >
-              {notes.map((note: Note) => (
-                <NoteCard
-                  key={note.id}
-                  note={note}
-                  onSelect={() => {
-                    setActiveNote(note.id);
-                    setStrokes(note.strokes || []);
-                  }}
-                />
-              ))}
+            <div style={{ fontSize: 48 }}>📭</div>
+            <div style={{ fontWeight: 800, fontSize: 16, color: '#e0e0e0' }}>No notes yet</div>
+            <div style={{ fontSize: 12, color: '#888888', textAlign: 'center', maxWidth: 300 }}>
+              Create your first note to start your adventure.
             </div>
-          )}
-        </section>
+          </div>
+        ) : (
+          notes.map((note: Note) => (
+            <NoteCard
+              key={note.id}
+              note={note}
+              onSelect={() => {
+                setActiveNote(note.id);
+                setStrokes(note.strokes || []);
+              }}
+            />
+          ))
+        )}
       </main>
-
-      {/* Footer */}
-      <footer
-        style={{
-          height: 40,
-          background: '#3A2F4A',
-          borderTop: '1px solid #5A4A6A',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          color: '#6A5A7A',
-          fontSize: 11,
-        }}
-      >
-        BitPad • Local-first • Offline always
-      </footer>
-    </div>
-  );
-}
-
-/* --- Sub-components --- */
-
-function QuickActionCard({
-  title,
-  desc,
-  icon,
-  onClick,
-}: {
-  title: string;
-  desc: string;
-  icon: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-        padding: 20,
-        background: '#3A2F4A',
-        border: '2px solid #5A4A6A',
-        borderRadius: 10,
-        color: '#F0E6D2',
-        cursor: 'pointer',
-        transition: 'all 0.15s',
-        boxShadow: '0 4px 0 #1A121E',
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#DA70D6';
-        e.currentTarget.style.transform = 'translateY(-2px)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = '#5A4A6A';
-        e.currentTarget.style.transform = 'translateY(0)';
-      }}
-    >
-      <div style={{ fontSize: 28 }}>{icon}</div>
-      <div style={{ fontWeight: 800, fontSize: 15 }}>{title}</div>
-      <div style={{ fontSize: 12, color: '#B9A8B8', lineHeight: 1.4 }}>{desc}</div>
-    </button>
-  );
-}
-
-function EmptyState() {
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 16,
-        padding: '60px 24px',
-        color: '#6A5A7A',
-      }}
-    >
-      <div style={{ fontSize: 48 }}>📭</div>
-      <div style={{ fontWeight: 700, fontSize: 16, color: '#B9A8B8' }}>No notes yet</div>
-      <div style={{ fontSize: 13, textAlign: 'center', maxWidth: 300 }}>
-        Create your first note to start your adventure.
-      </div>
     </div>
   );
 }
@@ -360,41 +148,66 @@ function NoteCard({
         flexDirection: 'column',
         gap: 10,
         padding: 16,
-        background: '#3A2F4A',
-        border: '2px solid #5A4A6A',
-        borderRadius: 10,
-        color: '#F0E6D2',
+        background: '#141414',
+        border: '2px solid #333333',
+        borderRadius: 6,
+        color: '#e0e0e0',
         cursor: 'pointer',
         transition: 'all 0.15s',
-        boxShadow: '0 4px 0 #1A121E',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#DA70D6';
+        e.currentTarget.style.borderColor = '#ffffff';
         e.currentTarget.style.transform = 'translateY(-2px)';
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = '#5A4A6A';
+        e.currentTarget.style.borderColor = '#333333';
         e.currentTarget.style.transform = 'translateY(0)';
       }}
     >
+      {/* Thumbnail placeholder */}
+      <div
+        style={{
+          height: 160,
+          background: '#000000',
+          border: '1px solid #333333',
+          borderRadius: 4,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 40,
+        }}
+      >
+        📄
+      </div>
       <div
         style={{
           width: 32,
           height: 32,
-          background: '#6A3D7A',
-          borderRadius: 6,
+          background: '#1a1a1a',
+          border: '2px solid #ffd23d',
+          borderRadius: 4,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          fontSize: 16,
+          fontWeight: 800,
+          fontSize: 14,
+          color: '#ffd23d',
         }}
       >
         {note.title?.charAt(0) || 'N'}
       </div>
-      <div style={{ fontWeight: 800, fontSize: 15, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+      <div
+        style={{
+          fontWeight: 800,
+          fontSize: 15,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+        }}
+      >
         {note.title || 'Untitled'}
       </div>
-      <div style={{ fontSize: 11, color: '#6A5A7A' }}>
+      <div style={{ fontSize: 11, color: '#666666' }}>
         {new Date(note.updatedAt).toLocaleDateString()}
       </div>
     </button>

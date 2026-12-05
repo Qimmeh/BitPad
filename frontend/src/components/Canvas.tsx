@@ -1,9 +1,4 @@
-/* frontend/src/components/Canvas.tsx — vector drawing canvas.
- *
- * Strokes live inside the active note (notes[].strokes) and are never
- * rasterized. The full stroke list is redrawn on every change so the drawing
- * stays editable and exportable to SVG/PDF.
- */
+/* frontend/src/components/Canvas.tsx — Vector drawing canvas (black & white pixel style) */
 import { useCallback, useEffect, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import type { Stroke } from '@/types';
@@ -29,12 +24,13 @@ export default function Canvas() {
   const strokes = notes.find((n) => n.id === activeNoteId)?.strokes ?? [];
   strokesRef.current = strokes;
 
-  /* Redraw everything from the stroke list. */
+  /* Redraw everything from the stroke list on a black canvas. */
   const redraw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = ctxRef.current;
     if (!canvas || !ctx) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const s of strokesRef.current) {
       if (s.points.length < 2) continue;
       ctx.beginPath();
@@ -120,11 +116,12 @@ export default function Canvas() {
       ref={canvasRef}
       style={{
         flex: 1,
-        background: '#F0E6D2',
-        border: '2px solid #5A4A6A',
-        borderRadius: 8,
+        background: '#000000',
+        border: '2px solid #333333',
+        borderRadius: 4,
         cursor: isErasing ? 'crosshair' : 'default',
         touchAction: 'none',
+        imageRendering: 'pixelated',
       }}
       onPointerDown={startStroke}
       onPointerMove={drawStroke}

@@ -1,7 +1,7 @@
-/* frontend/App.tsx — root app: home page + sidebar + canvas workspace */
+/* frontend/App.tsx — Notability layout: sidebar + main content area */
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { db, checkApiConnection } from '@/lib/db';
+import { db } from '@/lib/db';
 import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
 import Toolbar from '@/components/Toolbar';
@@ -28,9 +28,8 @@ export default function App() {
     let mounted = true;
     (async () => {
       try {
-        checkApiConnection();
-        if (!db.apiConnected) {
-          const msg = 'Electron preload bridge (window.api) is not connected. Check DevTools Console for IPC errors.';
+        if (!(window as any).api) {
+          const msg = 'Electron preload bridge (window.api) is not connected.';
           console.error('[bitpad]', msg);
           if (mounted) setApiError(msg);
           if (mounted) { setLoading(false); setInitialized(true); }
@@ -40,7 +39,7 @@ export default function App() {
         const records = await db.listNotes();
         if (!mounted) return;
         if (records.length === 0) {
-          const id = addNote({ title: 'First Note' });
+          const id = addNote({ title: 'Untitled Note' });
           const note = await db.getNote(id);
           if (note && mounted) setStrokes(note.strokes || []);
           if (mounted) setActiveNote(id);
@@ -90,84 +89,66 @@ export default function App() {
     setActiveNote(id);
   };
 
-  /* Show init error visibly instead of a blank crash */
   if (initError) {
-    return (
-      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#2A1F2E', color: '#FF4500', flexDirection: 'column', gap: 12, padding: 24 }}>
-        <div style={{ fontSize: 24, fontWeight: 800 }}>BitPad failed to start</div>
-        <div style={{ fontSize: 14, color: '#B9A8B8', maxWidth: 500, textAlign: 'center' }}>{initError}</div>
-        <button
-          onClick={() => window.location.reload()}
-          style={{
-            padding: '8px 16px',
-            background: '#DA70D6',
-            color: '#2A1F2E',
-            border: '2px solid #F0E6D2',
-            borderRadius: 6,
-            fontWeight: 800,
-            cursor: 'pointer',
-          }}
-        >
-          Reload
-        </button>
-      </div>
-    );
+    return <ErrorScreen title="BitPad failed to start" message={initError} />;
   }
 
-  /* Show IPC bridge error if window.api is not exposed */
   if (apiError) {
     return (
-      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#2A1F2E', color: '#FF4500', flexDirection: 'column', gap: 12, padding: 24 }}>
-        <div style={{ fontSize: 24, fontWeight: 800 }}>Electron Bridge Not Connected</div>
-        <div style={{ fontSize: 14, color: '#B9A8B8', maxWidth: 600, textAlign: 'center', lineHeight: 1.5 }}>
-          {apiError}<br />
-          <br />
-          Common fixes:<br />
-          &nbsp;&nbsp;• Rebuild: <code style={{ color: '#DA70D6' }}>npm run build</code> then <code style={{ color: '#DA70D6' }}>npm start</code><br />
-          &nbsp;&nbsp;• Confirm <code style={{ color: '#DA70D6' }}>dist/backend/preload.js</code> exists<br />
-          &nbsp;&nbsp;• Open DevTools (Ctrl+Shift+I / Cmd+Opt+I) and check Console for IPC errors
-        </div>
-        <button
-          onClick={() => window.location.reload()}
-          style={{
-            padding: '8px 16px',
-            background: '#DA70D6',
-            color: '#2A1F2E',
-            border: '2px solid #F0E6D2',
-            borderRadius: 6,
-            fontWeight: 800,
-            cursor: 'pointer',
-          }}
-        >
-          Reload
-        </button>
-      </div>
+      <ErrorScreen
+        title="Electron Bridge Not Connected"
+        message={apiError + '\n\nRebuild: npm run build → npm start'}
+      />
     );
   }
 
   if (isLoading || !initialized) {
     return (
-      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#2A1F2E' }}>
-        <div style={{ color: '#DA70D6', fontWeight: 600, letterSpacing: 2 }}>BitPad</div>
+      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a' }}>
+        <div style={{ color: '#ffd23d', fontWeight: 800, letterSpacing: 2, fontFamily: 'Courier New, monospace' }}>BitPad</div>
       </div>
     );
   }
 
   return (
     <ErrorBoundary>
-      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: '#0a0a0a' }}>
         <Sidebar notes={notes} activeId={activeNoteId ?? ''} onSelect={selectNote} onNew={addNote} />
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#0a0a0a' }}>
           {activeNoteId ? (
             <>
               <Toolbar />
               <Canvas />
             </>
           ) : (
-            <Home />
+            <Home notes={notes} />
           )}
         </div>
       </div>
     </ErrorBoundary>
+  );
+}
+
+function ErrorScreen({ title, message }: { title: string; message: string }) {
+  return (
+    <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a', color: '#e0e0e0', flexDirection: 'column', gap: 12, padding: 24, fontFamily: 'Courier New, monospace' }}>
+      <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 1 }}>{title}</div>
+      <div style={{ fontSize: 13, color: '#666666', maxWidth: 560, textAlign: 'center', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{message}</div>
+      <button
+        onClick={() => window.location.reload()}
+        style={{
+          padding: '8px 16px',
+          background: 'transparent',
+          color: '#ffd23d',
+          border: '2px solid #ffd23d',
+          borderRadius: 4,
+          fontWeight: 800,
+          fontSize: 12,
+          cursor: 'pointer',
+        }}
+      >
+        Reload
+      </button>
+    </div>
   );
 }

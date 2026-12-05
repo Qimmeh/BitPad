@@ -1,20 +1,27 @@
-/* frontend/src/styles/globals.css — BitPad pixel retro RPG theme (Paleto 16-color palette) */
+/* frontend/src/styles/globals.css — Codédex pixel theme (black & white, pixel art) */
 :root {
-  --bg: #2A1F2E;
-  --surface: #3A2F4A;
-  --border: #5A4A6A;
-  --text: #F0E6D2;
-  --text-muted: #B9A8B8;
-  --accent: #DA70D6;
-  --accent-dim: #6A3D7A;
+  /* Monochrome palette */
+  --bg: #0a0a0a;          /* near-black background */
+  --surface: #141414;     /* card surface */
+  --surface-lift: #1e1e1e; /* raised surface */
+  --border: #333333;      /* subtle border */
+  --border-focus: #ffffff; /* white focus border */
+  --text: #e0e0e0;        /* off-white text */
+  --text-muted: #666666;  /* muted gray text */
+  --text-dim: #444444;    /* dim text */
+  --accent: #ffffff;      /* white accent */
+  --accent-dim: #555555;  /* dim accent */
+  --accent-glow: rgba(255, 255, 255, 0.15);
 
-  --canvas-bg: #F0E6D2;
+  /* Pixel accent (Codédex yellow) */
+  --pixel-yellow: #ffd23d;
+  --pixel-yellow-dim: #b3942b;
 
-  /* Paleto swatches */
-  --c0: #D2B48C; --c1: #FFDAB9; --c2: #8B4513; --c3: #2F4F4F;
-  --c4: #DA70D6; --c5: #DEB887; --c6: #5F9EA0; --c7: #6699FF;
-  --c8: #FF69B4; --c9: #ADFF2F; --c10: #1E90FF; --c11: #FFD700;
-  --c12: #FF4500; --c13: #4682B4; --c14: #2E8B57; --c15: #FFB6C1;
+  --canvas-bg: #000000;   /* pure black canvas */
+
+  /* Pixel font stack */
+  --font-pixel: 'Courier New', 'Courier', monospace;
+  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
 
 * {
@@ -28,12 +35,13 @@ html, body, #root {
   height: 100vh;
   background: var(--bg);
   color: var(--text);
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-ui);
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
-  -webkit-font-smoothing: antialiased;
+  font-family: var(--font-pixel);
 }
 
 button {
@@ -49,17 +57,118 @@ a {
   text-decoration: none;
 }
 
+/* Pixel button base */
+.btn-pixel {
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.1s;
+}
+
+.btn-pixel:hover {
+  border-color: var(--border-focus);
+  background: var(--surface-lift);
+}
+
+.btn-pixel:active {
+  transform: translateY(1px);
+  border-color: var(--text);
+  background: var(--border);
+}
+
+.btn-pixel.primary {
+  border-color: var(--pixel-yellow);
+  color: var(--pixel-yellow);
+  background: transparent;
+}
+
+.btn-pixel.primary:hover {
+  border-color: var(--pixel-yellow);
+  color: #000;
+  background: var(--pixel-yellow);
+}
+
+.btn-pixel.primary:active {
+  background: var(--pixel-yellow-dim);
+  border-color: var(--pixel-yellow-dim);
+}
+
+/* Pixel input */
+.input-pixel {
+  font-family: inherit;
+  font-size: 13px;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 12px;
+}
+
+.input-pixel:focus {
+  outline: none;
+  border-color: var(--border-focus);
+}
+
+/* Pixel card */
+.card-pixel {
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  transition: all 0.15s;
+}
+
+.card-pixel:hover {
+  border-color: var(--border-focus);
+  transform: translateY(-2px);
+}
+
+/* Scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 ::-webkit-scrollbar-track {
   background: var(--surface);
 }
 ::-webkit-scrollbar-thumb {
   background: var(--border);
+  border: 2px solid var(--surface);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-dim);
+  background: var(--border-focus);
+}
+
+/* Pixel text utilities */
+.text-pixel {
+  font-family: var(--font-pixel);
+  letter-spacing: 1px;
+}
+
+.text-xs { font-size: 11px; }
+.text-sm { font-size: 13px; }
+.text-base { font-size: 15px; }
+.text-lg { font-size: 18px; }
+.text-xl { font-size: 22px; }
+.text-2xl { font-size: 30px; }
+
+.font-bold { font-weight: 800; }
+
+/* Scanline effect for retro feel */
+.scanlines {
+  background: linear-gradient(
+    to bottom,
+    rgba(255,255,255,0),
+    rgba(255,255,255,0) 50%,
+    rgba(0,0,0,0.15) 50%,
+    rgba(0,0,0,0.15)
+  );
+  background-size: 100% 4px;
 }
