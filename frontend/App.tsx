@@ -53,7 +53,9 @@ export default function App() {
     }
   }, [setStrokes]);
 
-  /* Load notes from local-first storage on startup. */
+  /* Load notes from local-first storage on startup. Runs once on mount;
+   * selecting/creating a note must NOT re-trigger this effect (that caused
+   * a blank-screen flicker on every click). */
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -105,7 +107,7 @@ export default function App() {
         mounted = false;
       };
     })();
-  }, [addNote, setActiveNote, setStrokes, setNotes, setLoading, activeNoteId]);
+  }, []);
 
   /* Debounced local persistence: every change to the active note's title
    * or strokes is written to disk 500ms after the last change. */
