@@ -6,6 +6,7 @@ import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
 import Toolbar from '@/components/Toolbar';
 import Home from '@/components/Home';
+import ErrorBoundary from '@/components/ErrorBoundary';
 
 export default function App() {
   const {
@@ -19,13 +20,14 @@ export default function App() {
     setLoading,
   } = useAppStore();
   const [initialized, setInitialized] = useState(false);
+  const [initError, setInitError] = useState<string | null>(null);
 
   /* Load notes from local-first storage on startup. */
   useEffect(() => {
     let mounted = true;
     (async () => {
-      setLoading(true);
       try {
+        setLoading(true);
         const records = await db.listNotes();
         if (!mounted) return;
         if (records.length === 0) {
@@ -51,6 +53,9 @@ export default function App() {
             if (mounted) setActiveNote(id);
           }
         }
+      } catch (err) {
+        console.error('App init error:', err);
+        if (mounted) setInitError(err instanceof Error ? err.message : String(err));
       } finally {
         if (mounted) {
           setLoading(false);
@@ -66,11 +71,39 @@ export default function App() {
   const selectNote = (id: string | null) => {
     if (!id) return;
     void (async () => {
-      const note = await db.getNote(id);
-      if (note) setStrokes(note.strokes || []);
+      try {
+        const note = await db.getNote(id);
+        if (note) setStrokes(note.strokes || []);
+      } catch (err) {
+        console.error('Failed to load note:', err);
+      }
     })();
     setActiveNote(id);
   };
+
+  /* Show init error visibly instead of a blank crash */
+  if (initError) {
+    return (
+      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#2A1F2E', color: '#FF4500', flexDirection: 'column', gap: 12, padding: 24 }}>
+        <div style={{ fontSize: 24, fontWeight: 800 }}>BitPad failed to start</div>
+        <div style={{ fontSize: 14, color: '#B9A8B8', maxWidth: 500, textAlign: 'center' }}>{initError}</div>
+        <button
+          onClick={() => window.location.reload()}
+          style={{
+            padding: '8px 16px',
+            background: '#DA70D6',
+            color: '#2A1F2E',
+            border: '2px solid #F0E6D2',
+            borderRadius: 6,
+            fontWeight: 800,
+            cursor: 'pointer',
+          }}
+        >
+          Reload
+        </button>
+      </div>
+    );
+  }
 
   if (isLoading || !initialized) {
     return (
@@ -81,18 +114,20 @@ export default function App() {
   }
 
   return (
-    <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      <Sidebar notes={notes} activeId={activeNoteId ?? ''} onSelect={selectNote} onNew={addNote} />
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        {activeNoteId ? (
-          <>
-            <Toolbar />
-            <Canvas />
-          </>
-        ) : (
-          <Home />
-        )}
+    <ErrorBoundary>
+      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+        <Sidebar notes={notes} activeId={activeNoteId ?? ''} onSelect={selectNote} onNew={addNote} />
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+          {activeNoteId ? (
+            <>
+              <Toolbar />
+              <Canvas />
+            </>
+          ) : (
+            <Home />
+          )}
+        </div>
       </div>
-    </div>
+    </ErrorBoundary>
   );
 }
