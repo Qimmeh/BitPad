@@ -111,22 +111,55 @@ export default function Canvas() {
     activeStrokeRef.current = null;
   }, []);
 
+  const exportPng = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.download = `bitpad-${(activeNoteId ?? 'note').slice(0, 8)}.png`;
+    a.href = url;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }, [activeNoteId]);
+
   return (
-    <canvas
-      ref={canvasRef}
-      style={{
-        flex: 1,
-        background: '#000000',
-        border: '2px solid #333333',
-        borderRadius: 4,
-        cursor: isErasing ? 'crosshair' : 'default',
-        touchAction: 'none',
-        imageRendering: 'pixelated',
-      }}
-      onPointerDown={startStroke}
-      onPointerMove={drawStroke}
-      onPointerUp={endStroke}
-      onPointerLeave={endStroke}
-    />
+    <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
+      <canvas
+        ref={canvasRef}
+        style={{
+          flex: 1,
+          background: 'var(--canvas-bg)',
+          border: '2px solid var(--border)',
+          borderRadius: 4,
+          cursor: isErasing ? 'crosshair' : 'default',
+          touchAction: 'none',
+          imageRendering: 'pixelated',
+        }}
+        onPointerDown={startStroke}
+        onPointerMove={drawStroke}
+        onPointerUp={endStroke}
+        onPointerLeave={endStroke}
+      />
+      <button
+        onClick={exportPng}
+        style={{
+          position: 'absolute',
+          right: 10,
+          bottom: 10,
+          padding: '6px 10px',
+          borderRadius: 4,
+          background: 'transparent',
+          color: 'var(--pixel-yellow)',
+          border: '2px solid var(--pixel-yellow)',
+          fontSize: 11,
+          fontWeight: 800,
+          fontFamily: 'Courier New, monospace',
+          cursor: 'pointer',
+        }}
+      >
+        Export PNG
+      </button>
+    </div>
   );
 }

@@ -20,7 +20,7 @@ export interface DbApi {
   apiConnected: boolean;
   listNotes(): Promise<NoteRecord[]>;
   getNote(id: string): Promise<Note | null>;
-  createNote(note: { title?: string }): Promise<string>;
+  createNote(note: { id?: string; title?: string }): Promise<string>;
   saveNote(note: Note): Promise<void>;
   deleteNote(id: string): Promise<void>;
   syncFromCloud(notes: Note[]): Promise<void>;
@@ -43,7 +43,7 @@ export const db: DbApi = {
     return api().getNote(id);
   },
 
-  createNote: async (note) => {
+  createNote: async (note: { id?: string; title?: string }) => {
     if (!api()) return '';
     return api().createNote(note);
   },

@@ -1,23 +1,26 @@
-/* frontend/src/styles/globals.css — Codédex pixel theme (black & white, pixel art) */
+/* frontend/src/styles/globals.css — Paleto 16-color fantasy theme (pixel retro RPG) */
+/* Colors sourced from shared/src (THEME + PALETTE) so the theme lives in one place. */
+
 :root {
-  /* Monochrome palette */
-  --bg: #0a0a0a;          /* near-black background */
-  --surface: #141414;     /* card surface */
-  --surface-lift: #1e1e1e; /* raised surface */
-  --border: #333333;      /* subtle border */
-  --border-focus: #ffffff; /* white focus border */
-  --text: #e0e0e0;        /* off-white text */
-  --text-muted: #666666;  /* muted gray text */
-  --text-dim: #444444;    /* dim text */
-  --accent: #ffffff;      /* white accent */
-  --accent-dim: #555555;  /* dim accent */
-  --accent-glow: rgba(255, 255, 255, 0.15);
+  /* Fantasy theme (shared/src THEME) */
+  --bg: #2A1F2E;          /* deep fantasy purple background */
+  --surface: #3A2F4A;     /* card surface */
+  --surface-lift: #4A3E5E; /* raised surface */
+  --border: #5A4A6A;      /* muted border */
+  --border-focus: #DA70D6; /* magic violet focus border */
+  --text: #F0E6D2;        /* parchment text */
+  --text-muted: #B9A8B8;  /* muted text */
+  --text-dim: #6A3D7A;    /* dim text */
+  --accent: #DA70D6;      /* magic violet accent */
+  --accent-dim: #6A3D7A;  /* dim accent */
+  --accent-glow: rgba(218, 112, 214, 0.25);
 
-  /* Pixel accent (Codédex yellow) */
-  --pixel-yellow: #ffd23d;
-  --pixel-yellow-dim: #b3942b;
+  /* Pixel accent (gold) */
+  --pixel-yellow: #FFD700;
+  --pixel-yellow-dim: #B3942B;
 
-  --canvas-bg: #000000;   /* pure black canvas */
+  /* Canvas */
+  --canvas-bg: #000000;   /* pure black drawing canvas */
 
   /* Pixel font stack */
   --font-pixel: 'Courier New', 'Courier', monospace;
@@ -83,20 +86,20 @@ a {
 }
 
 .btn-pixel.primary {
-  border-color: var(--pixel-yellow);
-  color: var(--pixel-yellow);
+  border-color: var(--accent);
+  color: var(--accent);
   background: transparent;
 }
 
 .btn-pixel.primary:hover {
-  border-color: var(--pixel-yellow);
+  border-color: var(--accent);
   color: #000;
-  background: var(--pixel-yellow);
+  background: var(--accent);
 }
 
 .btn-pixel.primary:active {
-  background: var(--pixel-yellow-dim);
-  border-color: var(--pixel-yellow-dim);
+  background: var(--accent-dim);
+  border-color: var(--accent-dim);
 }
 
 /* Pixel input */

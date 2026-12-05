@@ -5,8 +5,12 @@ import type { Note } from '@/types';
 
 export default function Home({
   notes,
+  onNoteSelect,
+  onCreateNote,
 }: {
   notes: Note[];
+  onNoteSelect: (id: string | null) => void;
+  onCreateNote?: () => void;
 }) {
   const {
     addNote,
@@ -15,6 +19,7 @@ export default function Home({
   } = useAppStore();
 
   const handleNewNote = () => {
+    onCreateNote?.();
     const id = addNote({ title: 'Untitled Note' });
     void (async () => {
       const note = await db.getNote(id);
@@ -29,8 +34,8 @@ export default function Home({
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: '#0a0a0a',
-        color: '#e0e0e0',
+        background: 'var(--bg)',
+        color: 'var(--text)',
         overflow: 'hidden',
         fontFamily: 'Courier New, monospace',
       }}
@@ -39,8 +44,8 @@ export default function Home({
       <header
         style={{
           height: 56,
-          background: '#0a0a0a',
-          borderBottom: '2px solid #1a1a1a',
+          background: 'var(--bg)',
+          borderBottom: '2px solid var(--surface)',
           display: 'flex',
           alignItems: 'center',
           gap: 12,
@@ -57,10 +62,10 @@ export default function Home({
               padding: '8px 12px',
               fontSize: 13,
               fontFamily: 'Courier New, monospace',
-              border: '2px solid #333333',
+              border: '2px solid var(--border)',
               borderRadius: 4,
-              background: '#141414',
-              color: '#e0e0e0',
+              background: 'var(--surface)',
+              color: 'var(--text)',
             }}
           />
         </div>
@@ -72,8 +77,8 @@ export default function Home({
             gap: 6,
             padding: '8px 16px',
             background: 'transparent',
-            color: '#ffd23d',
-            border: '2px solid #ffd23d',
+            color: 'var(--pixel-yellow)',
+            border: '2px solid var(--pixel-yellow)',
             borderRadius: 4,
             fontWeight: 800,
             fontSize: 12,
@@ -104,12 +109,12 @@ export default function Home({
               alignItems: 'center',
               gap: 12,
               padding: '80px 24px',
-              color: '#666666',
+              color: 'var(--text-muted)',
             }}
           >
             <div style={{ fontSize: 48 }}>📭</div>
-            <div style={{ fontWeight: 800, fontSize: 16, color: '#e0e0e0' }}>No notes yet</div>
-            <div style={{ fontSize: 12, color: '#888888', textAlign: 'center', maxWidth: 300 }}>
+            <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--text)' }}>No notes yet</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', maxWidth: 300 }}>
               Create your first note to start your adventure.
             </div>
           </div>
@@ -118,10 +123,7 @@ export default function Home({
             <NoteCard
               key={note.id}
               note={note}
-              onSelect={() => {
-                setActiveNote(note.id);
-                setStrokes(note.strokes || []);
-              }}
+              onSelect={() => onNoteSelect(note.id)}
             />
           ))
         )}
@@ -148,19 +150,19 @@ function NoteCard({
         flexDirection: 'column',
         gap: 10,
         padding: 16,
-        background: '#141414',
-        border: '2px solid #333333',
+        background: 'var(--surface)',
+        border: '2px solid var(--border)',
         borderRadius: 6,
-        color: '#e0e0e0',
+        color: 'var(--text)',
         cursor: 'pointer',
         transition: 'all 0.15s',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#ffffff';
+        e.currentTarget.style.borderColor = 'var(--border-focus)';
         e.currentTarget.style.transform = 'translateY(-2px)';
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = '#333333';
+        e.currentTarget.style.borderColor = 'var(--border)';
         e.currentTarget.style.transform = 'translateY(0)';
       }}
     >
@@ -168,8 +170,8 @@ function NoteCard({
       <div
         style={{
           height: 160,
-          background: '#000000',
-          border: '1px solid #333333',
+          background: 'var(--canvas-bg)',
+          border: '1px solid var(--border)',
           borderRadius: 4,
           display: 'flex',
           alignItems: 'center',
@@ -183,15 +185,15 @@ function NoteCard({
         style={{
           width: 32,
           height: 32,
-          background: '#1a1a1a',
-          border: '2px solid #ffd23d',
+          background: 'var(--surface)',
+          border: '2px solid var(--pixel-yellow)',
           borderRadius: 4,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           fontWeight: 800,
           fontSize: 14,
-          color: '#ffd23d',
+          color: 'var(--pixel-yellow)',
         }}
       >
         {note.title?.charAt(0) || 'N'}
@@ -207,7 +209,7 @@ function NoteCard({
       >
         {note.title || 'Untitled'}
       </div>
-      <div style={{ fontSize: 11, color: '#666666' }}>
+      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
         {new Date(note.updatedAt).toLocaleDateString()}
       </div>
     </button>

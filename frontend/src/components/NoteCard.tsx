@@ -1,4 +1,4 @@
-/* frontend/src/components/NoteCard.tsx — presentational note item */
+/* frontend/src/components/NoteCard.tsx — presentational note item (fantasy theme) */
 import type { Note } from '@/types';
 
 export default function NoteCard({ note, active, onSelect }: { note: Note; active: boolean; onSelect: (id: string) => void }) {
@@ -8,9 +8,9 @@ export default function NoteCard({ note, active, onSelect }: { note: Note; activ
       style={{
         width: '100%',
         padding: 10,
-        background: active ? '#6A3D7A' : 'transparent',
-        border: '1px solid #5A4A6A',
-        color: '#F0E6D2',
+        background: active ? 'var(--accent-dim)' : 'transparent',
+        border: '1px solid var(--border)',
+        color: 'var(--text)',
         textAlign: 'left',
         fontSize: 13,
         cursor: 'pointer',

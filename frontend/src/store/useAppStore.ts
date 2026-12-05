@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 import type { Note, Stroke } from '@/types';
 import { newStrokeId } from '@/lib/strokes';
+import { db } from '@/lib/db';
 
 interface AppState {
   /* Notes */
@@ -45,7 +46,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   notes: [],
   activeNoteId: null,
   isLoading: true,
-  penColor: '#000000',
+  penColor: '#F0E6D2',
   penWidth: 2,
   isErasing: false,
   palette: DEFAULT_PALETTE,
@@ -64,6 +65,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       createdAt: Date.now(),
     };
     set((state) => ({ notes: [full, ...state.notes], activeNoteId: id }));
+    /* Persist to disk (local-first). Fire-and-forget — the in-memory note
+     * is authoritative; a write failure must not block drawing. */
+    void db.createNote({ id, title: note.title }).catch((err) =>
+      console.error('[bitpad] failed to persist new note:', err)
+    );
     return id;
   },
 
@@ -74,14 +80,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       ),
     })),
 
-  deleteNote: (id) =>
+  deleteNote: (id) => {
     set((state) => {
       const notes = state.notes.filter((n) => n.id !== id);
       return {
         notes,
         activeNoteId: state.activeNoteId === id ? (notes[0]?.id ?? null) : state.activeNoteId,
       };
-    }),
+    });
+    void db.deleteNote(id).catch((err) =>
+      console.error('[bitpad] failed to delete note from disk:', err)
+    );
+  },
 
   setStrokes: (strokes) => {
     const id = get().activeNoteId;

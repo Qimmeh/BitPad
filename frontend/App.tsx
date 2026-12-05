@@ -1,11 +1,13 @@
 /* frontend/App.tsx — Notability layout: sidebar + main content area */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
 import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
 import Toolbar from '@/components/Toolbar';
 import Home from '@/components/Home';
+import Gallery from '@/components/Gallery';
 import ErrorBoundary from '@/components/ErrorBoundary';
 
 export default function App() {
@@ -22,6 +24,34 @@ export default function App() {
   const [initialized, setInitialized] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
+  const [view, setView] = useState<'home' | 'canvas' | 'gallery'>('home');
+
+  /* Cloud sync (iCloud equivalent): push local notes, pull cloud notes,
+   * last-write-wins by updatedAt. No-op unless Supabase env is configured. */
+  const syncFromCloud = useCallback(async () => {
+    try {
+      await supabase.pushNotes(useAppStore.getState().notes);
+      const cloud = await supabase.pullNotes();
+      const state = useAppStore.getState();
+      const localById = new Map(state.notes.map((n) => [n.id, n]));
+      const next = [...state.notes];
+      let changed = false;
+      for (const c of cloud) {
+        const local = localById.get(c.id);
+        if (!local) {
+          next.push(c);
+          changed = true;
+        } else if (c.updatedAt > local.updatedAt) {
+          next[next.findIndex((n) => n.id === c.id)] = c;
+          changed = true;
+          if (state.activeNoteId === c.id) setStrokes(c.strokes || []);
+        }
+      }
+      if (changed) state.setNotes(next);
+    } catch (err) {
+      console.error('[bitpad] cloud sync failed:', err);
+    }
+  }, [setStrokes]);
 
   /* Load notes from local-first storage on startup. */
   useEffect(() => {
@@ -61,6 +91,7 @@ export default function App() {
             if (mounted) setActiveNote(id);
           }
         }
+        if (mounted) void syncFromCloud();
       } catch (err) {
         console.error('App init error:', err);
         if (mounted) setInitError(err instanceof Error ? err.message : String(err));
@@ -76,8 +107,43 @@ export default function App() {
     })();
   }, [addNote, setActiveNote, setStrokes, setNotes, setLoading, activeNoteId]);
 
+  /* Debounced local persistence: every change to the active note's title
+   * or strokes is written to disk 500ms after the last change. */
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsub = useAppStore.subscribe((state, prevState) => {
+      const sig = (s: { title: string; strokes: unknown[]; updatedAt: number } | undefined) =>
+        s ? `${s.title}|${s.strokes.length}|${s.updatedAt}` : '';
+      const cur = state.notes.find((x) => x.id === state.activeNoteId);
+      const prev = prevState.notes.find((x) => x.id === prevState.activeNoteId);
+      if (sig(cur) !== sig(prev)) {
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          const n = state.notes.find((x) => x.id === state.activeNoteId);
+          if (!n) return;
+          void db.saveNote(n)
+            .then(() => void supabase.pushNotes([n]))
+            .catch((err) =>
+              console.error('[bitpad] autosave failed:', err)
+            );
+        }, 500);
+      }
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsub();
+    };
+  }, []);
+
+  /* Sync with the cloud on window focus so the notebook travels across devices. */
+  useEffect(() => {
+    window.addEventListener('focus', syncFromCloud);
+    return () => window.removeEventListener('focus', syncFromCloud);
+  }, [syncFromCloud]);
+
   const selectNote = (id: string | null) => {
     if (!id) return;
+    setView('canvas');
     void (async () => {
       try {
         const note = await db.getNote(id);
@@ -104,24 +170,46 @@ export default function App() {
 
   if (isLoading || !initialized) {
     return (
-      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a' }}>
-        <div style={{ color: '#ffd23d', fontWeight: 800, letterSpacing: 2, fontFamily: 'Courier New, monospace' }}>BitPad</div>
+      <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)' }}>
+        <div style={{ color: 'var(--pixel-yellow)', fontWeight: 800, letterSpacing: 2, fontFamily: 'Courier New, monospace' }}>BitPad</div>
       </div>
     );
   }
 
+  const handleNav = (id: string) => {
+    if (id === 'home') {
+      setActiveNote(null);
+      setView('home');
+    } else if (id === 'notes') {
+      setView(activeNoteId ? 'canvas' : 'home');
+    } else if (id === 'gallery') {
+      setView('gallery');
+    }
+  };
+
+  const isCanvasView = view === 'canvas' && !!activeNoteId;
+
   return (
     <ErrorBoundary>
-      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: '#0a0a0a' }}>
-        <Sidebar notes={notes} activeId={activeNoteId ?? ''} onSelect={selectNote} onNew={addNote} />
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: '#0a0a0a' }}>
-          {activeNoteId ? (
+      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--bg)' }}>
+        <Sidebar
+          notes={notes}
+          activeId={activeNoteId ?? ''}
+          activeNav={view === 'canvas' ? 'notes' : view}
+          onSelect={selectNote}
+          onNew={addNote}
+          onNavSelect={handleNav}
+        />
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--bg)' }}>
+          {isCanvasView ? (
             <>
               <Toolbar />
               <Canvas />
             </>
+          ) : view === 'gallery' ? (
+            <Gallery notes={notes} onSelect={selectNote} />
           ) : (
-            <Home notes={notes} />
+            <Home notes={notes} onNoteSelect={selectNote} onCreateNote={() => setView('canvas')} />
           )}
         </div>
       </div>
@@ -131,16 +219,16 @@ export default function App() {
 
 function ErrorScreen({ title, message }: { title: string; message: string }) {
   return (
-    <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: '#0a0a0a', color: '#e0e0e0', flexDirection: 'column', gap: 12, padding: 24, fontFamily: 'Courier New, monospace' }}>
+    <div style={{ display: 'flex', height: '100%', alignItems: 'center', justifyContent: 'center', background: 'var(--bg)', color: 'var(--text)', flexDirection: 'column', gap: 12, padding: 24, fontFamily: 'Courier New, monospace' }}>
       <div style={{ fontSize: 20, fontWeight: 800, letterSpacing: 1 }}>{title}</div>
-      <div style={{ fontSize: 13, color: '#666666', maxWidth: 560, textAlign: 'center', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{message}</div>
+      <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 560, textAlign: 'center', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>{message}</div>
       <button
         onClick={() => window.location.reload()}
         style={{
           padding: '8px 16px',
           background: 'transparent',
-          color: '#ffd23d',
-          border: '2px solid #ffd23d',
+          color: 'var(--pixel-yellow)',
+          border: '2px solid var(--pixel-yellow)',
           borderRadius: 4,
           fontWeight: 800,
           fontSize: 12,
