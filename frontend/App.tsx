@@ -265,7 +265,7 @@ export default function App() {
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={selectNote} />
             ) : (
-              <Home onCreateNote={handleNewNote} />
+              <Home notes={notes} onNoteSelect={selectNote} onCreateNote={handleNewNote} />
             )}
           </main>
         </div>

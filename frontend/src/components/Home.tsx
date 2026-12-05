@@ -1,10 +1,15 @@
 /* frontend/src/components/Home.tsx — Notability home dashboard */
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
+import type { Note } from '@/types';
 
 export default function Home({
+  notes,
+  onNoteSelect,
   onCreateNote,
 }: {
+  notes: Note[];
+  onNoteSelect: (id: string | null) => void;
   onCreateNote?: () => void;
 }) {
   const {
@@ -182,6 +187,7 @@ export default function Home({
             display: 'grid',
             gridTemplateColumns: 'repeat(2, 1fr)',
             gap: 16,
+            marginBottom: 40,
           }}
         >
           {topics.map((t, i) => (
@@ -244,6 +250,94 @@ export default function Home({
             </button>
           ))}
         </div>
+
+        {/* Recent notes */}
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1.5, fontWeight: 700, marginBottom: 14 }}>
+          Recent notes
+        </div>
+        {notes.length === 0 ? (
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 10,
+              padding: '40px 24px',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <div style={{ fontSize: 36 }}>📭</div>
+            <div style={{ fontSize: 14, fontWeight: 700 }}>No notes yet</div>
+            <div style={{ fontSize: 12, textAlign: 'center', maxWidth: 300 }}>
+              Create your first note from the cards above or the + New button.
+            </div>
+          </div>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
+              gap: 16,
+            }}
+          >
+            {notes.map((note: Note) => (
+              <button
+                key={note.id}
+                onClick={() => onNoteSelect(note.id)}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  padding: 16,
+                  background: 'var(--surface)',
+                  border: '2px solid var(--border)',
+                  borderRadius: 6,
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                  transition: 'all 0.15s',
+                  fontFamily: 'Courier New, monospace',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--border-focus)';
+                  e.currentTarget.style.transform = 'translateY(-2px)';
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.borderColor = 'var(--border)';
+                  e.currentTarget.style.transform = 'translateY(0)';
+                }}
+              >
+                <div
+                  style={{
+                    height: 120,
+                    borderRadius: 8,
+                    background: 'var(--canvas-bg)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 32,
+                  }}
+                >
+                  📄
+                </div>
+                <div
+                  style={{
+                    fontWeight: 800,
+                    fontSize: 15,
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {note.title || 'Untitled'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                  {new Date(note.updatedAt).toLocaleDateString()}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );
