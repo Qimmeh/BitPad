@@ -1,0 +1,65 @@
+/* frontend/src/styles/globals.css — BitPad pixel retro RPG theme (Paleto 16-color palette) */
+:root {
+  --bg: #2A1F2E;
+  --surface: #3A2F4A;
+  --border: #5A4A6A;
+  --text: #F0E6D2;
+  --text-muted: #B9A8B8;
+  --accent: #DA70D6;
+  --accent-dim: #6A3D7A;
+
+  --canvas-bg: #F0E6D2;
+
+  /* Paleto swatches */
+  --c0: #D2B48C; --c1: #FFDAB9; --c2: #8B4513; --c3: #2F4F4F;
+  --c4: #DA70D6; --c5: #DEB887; --c6: #5F9EA0; --c7: #6699FF;
+  --c8: #FF69B4; --c9: #ADFF2F; --c10: #1E90FF; --c11: #FFD700;
+  --c12: #FF4500; --c13: #4682B4; --c14: #2E8B57; --c15: #FFB6C1;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  width: 100vw;
+  height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  overflow: hidden;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: var(--surface);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-dim);
+}

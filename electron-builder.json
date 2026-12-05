@@ -1,0 +1,24 @@
+{
+  "appId": "com.qimmeh.bitpad",
+  "productName": "BitPad",
+  "directories": {
+    "output": "release",
+    "app": "dist"
+  },
+  "files": [
+    "dist/backend/**/*",
+    "dist/frontend/**/*",
+    "node_modules/**/*"
+  ],
+  "mac": {
+    "category": "public.app-category.productivity",
+    "target": ["dmg", "zip"]
+  },
+  "win": {
+    "target": ["nsis", "zip"]
+  },
+  "linux": {
+    "target": ["AppImage", "deb"],
+    "category": "Office"
+  }
+}
