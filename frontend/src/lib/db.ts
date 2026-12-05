@@ -3,6 +3,10 @@
  * Notes are persisted as JSON files in the Electron userData directory
  * (offline-first, Notability-style). The renderer never touches the
  * filesystem directly; every call goes through `window.api` → IPC → main.
+ *
+ * If `window.api` is not exposed (preload not loaded), all methods degrade
+ * gracefully and `apiConnected` stays false so the UI can show a clear
+ * message instead of a blank screen.
  */
 import type { Note } from '@/types';
 
@@ -13,6 +17,7 @@ export interface NoteRecord {
 }
 
 export interface DbApi {
+  apiConnected: boolean;
   listNotes(): Promise<NoteRecord[]>;
   getNote(id: string): Promise<Note | null>;
   createNote(note: { title?: string }): Promise<string>;
@@ -21,11 +26,49 @@ export interface DbApi {
   syncFromCloud(notes: Note[]): Promise<void>;
 }
 
+function api() {
+  return (window as any).api;
+}
+
 export const db: DbApi = {
-  listNotes: async () => (window as any).api?.listNotes?.() ?? [],
-  getNote: async (id) => (window as any).api?.getNote?.(id) ?? null,
-  createNote: async (note) => (window as any).api?.createNote?.(note) ?? '',
-  saveNote: async (note) => (window as any).api?.saveNote?.(note) ?? Promise.resolve(),
-  deleteNote: async (id) => (window as any).api?.deleteNote?.(id) ?? Promise.resolve(),
+  apiConnected: false,
+
+  listNotes: async () => {
+    if (!api()) return [];
+    return api().listNotes();
+  },
+
+  getNote: async (id) => {
+    if (!api()) return null;
+    return api().getNote(id);
+  },
+
+  createNote: async (note) => {
+    if (!api()) return '';
+    return api().createNote(note);
+  },
+
+  saveNote: async (note) => {
+    if (!api()) return Promise.resolve();
+    return api().saveNote(note);
+  },
+
+  deleteNote: async (id) => {
+    if (!api()) return Promise.resolve();
+    return api().deleteNote(id);
+  },
+
   syncFromCloud: async (_notes) => {},
 };
+
+/* Detect whether the preload bridge is available. */
+export function checkApiConnection() {
+  db.apiConnected = !!api();
+  console.log('[bitpad] apiConnected:', db.apiConnected);
+  if (!db.apiConnected) {
+    console.warn(
+      '[bitpad] window.api not exposed — Electron preload may not be loaded. ' +
+        'Check that preload.js exists at dist/backend/preload.js and webPreferences.preload points to it.'
+    );
+  }
+}

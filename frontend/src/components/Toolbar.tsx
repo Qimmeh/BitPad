@@ -28,6 +28,22 @@ export default function Toolbar() {
       }}
     >
       <div style={{ fontWeight: 700, letterSpacing: 2, color: '#DA70D6' }}>BitPad</div>
+      <button
+        onClick={() => window.location.reload()}
+        style={{
+          padding: '6px 12px',
+          background: '#DA70D6',
+          color: '#2A1F2E',
+          border: '2px solid #F0E6D2',
+          borderRadius: 6,
+          fontWeight: 800,
+          fontSize: 11,
+          cursor: 'pointer',
+          boxShadow: '0 4px 0 #6A3D7A',
+        }}
+      >
+        Reload
+      </button>
       <div style={{ flex: 1 }}></div>
 
       <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#B9A8B8' }}>
