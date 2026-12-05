@@ -5,7 +5,7 @@ import { db } from '@/lib/db';
 import { supabase } from '@/lib/supabase';
 import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
-import Toolbar from '@/components/Toolbar';
+import ToolKit from '@/components/ToolKit';
 import Home from '@/components/Home';
 import Gallery from '@/components/Gallery';
 import ErrorBoundary from '@/components/ErrorBoundary';
@@ -203,7 +203,7 @@ export default function App() {
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--bg)' }}>
           {isCanvasView ? (
             <>
-              <Toolbar />
+              <ToolKit />
               <Canvas />
             </>
           ) : view === 'gallery' ? (

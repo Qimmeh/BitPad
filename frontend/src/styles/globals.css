@@ -175,3 +175,12 @@ a {
   );
   background-size: 100% 4px;
 }
+
+/* Glass-morphism panel (Notability-style tool kit) */
+.glass-panel {
+  background: rgba(58, 47, 74, 0.55);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}

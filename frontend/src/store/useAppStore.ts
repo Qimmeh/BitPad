@@ -15,10 +15,12 @@ interface AppState {
   isLoading: boolean;
 
   /* Canvas UI */
+  tool: 'pen' | 'highlighter' | 'eraser' | 'lasso';
   penColor: string;
   penWidth: number;
   isErasing: boolean;
   palette: string[];
+  selectedStrokeIds: string[];
 
   /* Actions */
   setNotes: (notes: Note[]) => void;
@@ -32,6 +34,8 @@ interface AppState {
   removeStroke: (id: string) => void;
   clearStrokes: () => void;
   setPen: (color: string, width: number) => void;
+  setTool: (tool: 'pen' | 'highlighter' | 'eraser' | 'lasso') => void;
+  setSelectedStrokeIds: (ids: string[]) => void;
   setErasing: (enabled: boolean) => void;
   setLoading: (loading: boolean) => void;
 }
@@ -46,10 +50,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   notes: [],
   activeNoteId: null,
   isLoading: true,
+  tool: 'pen',
   penColor: '#F0E6D2',
   penWidth: 2,
   isErasing: false,
   palette: DEFAULT_PALETTE,
+  selectedStrokeIds: [],
 
   setNotes: (notes) => set({ notes }),
 
@@ -154,6 +160,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setPen: (color, width) => set({ penColor: color, penWidth: width, isErasing: false }),
+
+  setTool: (tool) =>
+    set({
+      tool,
+      isErasing: tool === 'eraser',
+      selectedStrokeIds: [], /* switching tools clears any lasso selection */
+    }),
+
+  setSelectedStrokeIds: (ids) => set({ selectedStrokeIds: ids }),
 
   setErasing: (enabled) => set({ isErasing: enabled }),
 
