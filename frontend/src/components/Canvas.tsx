@@ -8,46 +8,33 @@ import { createStroke, strokeBounds } from '@/lib/strokes';
 export default function Canvas() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
-  const strokesRef = useRef<Stroke[]>([]);
   const activeStrokeRef = useRef<Stroke | null>(null);
   const lassoRef = useRef<{ x: number; y: number }[]>([]);
   const redrawRef = useRef<(() => void) | null>(null);
 
-  /* Focused subscription: only re-render when tool or selection changes,
-   * not on every stroke write. */
-  const { tool, selectedStrokeIds } = useStore(useAppStore, (s) => ({
+  /* Focused subscription: only re-render when tool or active note changes,
+   * not on every stroke write. Reading penColor/penWidth via getState()
+   * inside callbacks avoids subscribing to fields that change rapidly. */
+  const { tool, activeNoteId, selectedStrokeIds } = useStore(useAppStore, (s) => ({
     tool: s.tool,
+    activeNoteId: s.activeNoteId,
     selectedStrokeIds: s.selectedStrokeIds,
   }));
 
-  const {
-    penColor,
-    penWidth,
-    setStrokes,
-    addStroke,
-    replaceStroke,
-    clearStrokes,
-    setSelectedStrokeIds,
-  } = useAppStore();
-
-  function activeNoteStrokes() {
-    const { notes, activeNoteId } = useAppStore.getState();
-    return notes.find((n) => n.id === activeNoteId)?.strokes ?? [];
-  }
-  const strokes = activeNoteStrokes();
-  strokesRef.current = strokes;
-
-  /* Build the latest redraw fn and keep it in a ref so pointer handlers
-   * always call the current version without depending on it in useEffect. */
+  /* Build the latest redraw fn. Reads strokes fresh from getState() so it
+   * never goes stale even though Canvas doesn't re-render on stroke writes. */
   const buildRedraw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = ctxRef.current;
     if (!canvas || !ctx) return () => {};
     return () => {
+      const { notes } = useAppStore.getState();
+      const strokes = notes.find((n) => n.id === activeNoteId)?.strokes ?? [];
+
       ctx.fillStyle = '#000000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      for (const s of strokesRef.current) {
+      for (const s of strokes) {
         if (s.points.length < 2) continue;
         drawStrokePath(ctx, s);
       }
@@ -70,7 +57,7 @@ export default function Canvas() {
       /* Selected stroke glow rects */
       if (selectedStrokeIds.length > 0) {
         const selected = new Set(selectedStrokeIds);
-        for (const s of strokesRef.current) {
+        for (const s of strokes) {
           if (!selected.has(s.id) || s.points.length < 2) continue;
           const b = strokeBounds(s);
           ctx.save();
@@ -82,7 +69,7 @@ export default function Canvas() {
         }
       }
     };
-  }, [tool, selectedStrokeIds]);
+  }, [tool, activeNoteId, selectedStrokeIds]);
 
   /* Keep redrawRef.current in sync (read during render, stable ref). */
   const redraw = buildRedraw();
@@ -121,12 +108,14 @@ export default function Canvas() {
   }, []);
 
   useEffect(() => {
-    /* Redraw when the strokes array reference changes (new stroke added). */
+    /* Redraw when the active note changes (new note selected/loaded). */
     redrawRef.current?.();
-  }, [strokes]);
+  }, [activeNoteId]);
 
   const startStroke = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const { penColor, penWidth, addStroke } = useAppStore.getState();
+
       if (tool === 'lasso') {
         const rect = canvasRef.current!.getBoundingClientRect();
         lassoRef.current = [{ x: e.clientX - rect.left, y: e.clientY - rect.top }];
@@ -140,11 +129,14 @@ export default function Canvas() {
       addStroke(stroke);
       redrawRef.current?.();
     },
-    [tool, penColor, penWidth, addStroke],
+    [tool],
   );
 
   const drawStroke = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      const { penWidth, setStrokes, setSelectedStrokeIds, replaceStroke } =
+        useAppStore.getState();
+
       if (tool === 'lasso') {
         const rect = canvasRef.current!.getBoundingClientRect();
         lassoRef.current.push({
@@ -159,7 +151,8 @@ export default function Canvas() {
         const x = e.clientX - rect.left;
         const y = e.clientY - rect.top;
         const radius = Math.max(penWidth, 2) * 3;
-        const current = strokesRef.current;
+        const state = useAppStore.getState();
+        const current = state.notes.find((n) => n.id === state.activeNoteId)?.strokes ?? [];
         const next = current.filter((s) =>
           !s.points.some((p: { x: number; y: number }) => Math.hypot(p.x - x, p.y - y) < radius),
         );
@@ -179,11 +172,13 @@ export default function Canvas() {
       replaceStroke(activeStrokeRef.current.id, { ...activeStrokeRef.current });
       redrawRef.current?.();
     },
-    [tool, penWidth, setStrokes, setSelectedStrokeIds, replaceStroke],
+    [tool],
   );
 
   const endStroke = useCallback(() => {
     if (tool === 'lasso' && lassoRef.current.length > 2) {
+      const state = useAppStore.getState();
+      const strokes = state.notes.find((n) => n.id === state.activeNoteId)?.strokes ?? [];
       const pts = lassoRef.current;
       const xs = pts.map((p) => p.x);
       const ys = pts.map((p) => p.y);
@@ -191,26 +186,26 @@ export default function Canvas() {
       const maxX = Math.max(...xs);
       const minY = Math.min(...ys);
       const maxY = Math.max(...ys);
-      const next = strokesRef.current
+      const next = strokes
         .filter((s) => {
           const b = strokeBounds(s);
           return !(b.x > maxX || b.x + b.width < minX || b.y > maxY || b.y + b.height < minY);
         })
         .map((s) => s.id);
-      setSelectedStrokeIds(next);
+      useAppStore.getState().setSelectedStrokeIds(next);
     }
     lassoRef.current = [];
     activeStrokeRef.current = null;
     redrawRef.current?.();
-  }, [tool, setSelectedStrokeIds]);
+  }, [tool]);
 
   const exportPng = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const url = canvas.toDataURL('image/png');
-    const { activeNoteId } = useAppStore.getState();
+    const { activeNoteId: aid } = useAppStore.getState();
     const a = document.createElement('a');
-    a.download = `bitpad-${(activeNoteId ?? 'note').slice(0, 8)}.png`;
+    a.download = `bitpad-${(aid ?? 'note').slice(0, 8)}.png`;
     a.href = url;
     document.body.appendChild(a);
     a.click();
@@ -218,9 +213,10 @@ export default function Canvas() {
   }, []);
 
   const clearCanvas = useCallback(() => {
+    const { clearStrokes, setSelectedStrokeIds } = useAppStore.getState();
     clearStrokes();
     setSelectedStrokeIds([]);
-  }, [clearStrokes, setSelectedStrokeIds]);
+  }, []);
 
   return (
     <div style={{ position: 'relative', flex: 1, display: 'flex', flexDirection: 'column' }}>
