@@ -54,9 +54,28 @@ export default function Sidebar({
         height: '100%',
       }}
     >
-      {/* Header: BitPad logo */}
+      {/* Header: settings gear + BitPad logo */}
       <div style={{ height: 60, background: 'var(--bg)', borderBottom: '2px solid var(--surface)', display: 'flex', alignItems: 'center', paddingLeft: 16, paddingRight: 16 }}>
-        <div style={{ width: 28, height: 28, background: 'transparent', border: '2px solid var(--pixel-yellow)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 14, color: 'var(--pixel-yellow)', fontFamily: 'Courier New, monospace' }}>
+        <button
+          style={{
+            width: 32,
+            height: 32,
+            borderRadius: 6,
+            background: 'var(--surface)',
+            border: '1px solid var(--border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            marginRight: 10,
+            flexShrink: 0,
+          }}
+        >
+          ⚙️
+        </button>
+        <div style={{ width: 26, height: 26, background: 'transparent', border: '2px solid var(--pixel-yellow)', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 14, color: 'var(--pixel-yellow)', fontFamily: 'Courier New, monospace' }}>
           B
         </div>
         <div style={{ marginLeft: 10, fontSize: 16, fontWeight: 800, letterSpacing: 1, fontFamily: 'Courier New, monospace' }}>

@@ -176,6 +176,16 @@ export default function App() {
     );
   }
 
+  const handleNewNote = () => {
+    const id = addNote({ title: 'Untitled Note' });
+    void (async () => {
+      const note = await db.getNote(id);
+      if (note) setStrokes(note.strokes || []);
+    })();
+    setActiveNote(id);
+    setView('canvas');
+  };
+
   const handleNav = (id: string) => {
     if (id === 'home') {
       setActiveNote(null);
@@ -201,16 +211,61 @@ export default function App() {
           onNavSelect={handleNav}
         />
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, background: 'var(--bg)' }}>
-          {isCanvasView ? (
-            <>
-              <ToolKit />
-              <Canvas />
-            </>
-          ) : view === 'gallery' ? (
-            <Gallery notes={notes} onSelect={selectNote} />
-          ) : (
-            <Home notes={notes} onNoteSelect={selectNote} onCreateNote={() => setView('canvas')} />
-          )}
+          {/* Top bar: bell + more + New (Notability style) */}
+          <header
+            style={{
+              height: 56,
+              background: 'var(--bg)',
+              borderBottom: '1px solid var(--surface)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              padding: '0 20px',
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, color: 'var(--text-muted)', cursor: 'pointer' }}>
+              🔔
+            </div>
+            <div style={{ width: 40, height: 40, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, color: 'var(--text-muted)', cursor: 'pointer' }}>
+              ⋮
+            </div>
+            <div style={{ flex: 1 }}></div>
+            <button
+              onClick={handleNewNote}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '10px 18px',
+                background: 'var(--pixel-yellow)',
+                color: '#000',
+                border: 'none',
+                borderRadius: 10,
+                fontWeight: 800,
+                fontSize: 13,
+                cursor: 'pointer',
+                fontFamily: 'Courier New, monospace',
+                boxShadow: '0 4px 12px rgba(255, 215, 0, 0.35)',
+              }}
+            >
+              <span style={{ fontSize: 16 }}>+</span> New
+            </button>
+          </header>
+
+          {/* Page content */}
+          <main style={{ flex: 1, overflowY: 'auto', background: 'var(--bg)' }}>
+            {isCanvasView ? (
+              <>
+                <ToolKit />
+                <Canvas />
+              </>
+            ) : view === 'gallery' ? (
+              <Gallery notes={notes} onSelect={selectNote} />
+            ) : (
+              <Home onCreateNote={handleNewNote} />
+            )}
+          </main>
         </div>
       </div>
     </ErrorBoundary>
