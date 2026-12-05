@@ -2,7 +2,7 @@
   "version": 2,
   "builds": [
     {
-      "src": "frontend/package.json",
+      "src": "package.json",
       "use": "@vercel/static-build",
       "config": {
         "distDir": "dist/frontend"
@@ -10,7 +10,7 @@
     }
   ],
   "routes": [
-    { "src": "/(.*)", "dest": "frontend/index.html" }
+    { "src": "/(.*)", "dest": "/index.html", "status": 200 }
   ],
   "framework": null
 }
