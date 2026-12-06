@@ -12,10 +12,11 @@ import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import type { Folder, Note, Stroke } from '@/types';
 import { A4 } from '@/types';
+import Icon from '@/components/Icon';
 
 const GRID: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
+  gridTemplateColumns: 'repeat(auto-fill, 240px)',
   gap: 18,
 };
 
@@ -70,7 +71,13 @@ export default function NotesList({
   const inFolder = (id: string) => notes.filter((n) => n.folderId === id);
   const shown = folder ? inFolder(folder.id) : notes;
 
-  const section = (title: string, list: Note[], key: string, onHeader?: () => void) => (
+  const section = (
+    title: string,
+    list: Note[],
+    key: string,
+    folderId: string | null,
+    onHeader?: () => void
+  ) => (
     <section key={key} style={{ marginBottom: 36 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <div
@@ -83,7 +90,7 @@ export default function NotesList({
         <div style={{ flex: 1 }} />
         <button
           className="btn"
-          onClick={() => onNewNote(folder?.id ?? null)}
+          onClick={() => onNewNote(folderId)}
           style={{ padding: '5px 10px', fontSize: 10 }}
         >
           + Note
@@ -140,7 +147,9 @@ export default function NotesList({
               color: 'var(--text-muted)',
             }}
           >
-            <div style={{ fontSize: 40 }}>{folder ? '📁' : '📄'}</div>
+            <div style={{ color: 'var(--text-dim)' }}>
+              <Icon name={folder ? 'folder' : 'note'} size={40} strokeWidth={1.2} />
+            </div>
             <div style={{ fontSize: 17, fontWeight: 700 }}>
               {folder ? 'This folder is empty' : 'No notes yet'}
             </div>
@@ -149,8 +158,8 @@ export default function NotesList({
                 ? 'Create a note inside this folder to get started.'
                 : 'Create your first A4 page with the + New Note button.'}
             </div>
-            <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)} style={{ padding: '9px 16px' }}>
-              + New Note
+            <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)} style={{ padding: '9px 16px', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+              <Icon name="plus" size={13} /> New Note
             </button>
           </div>
         ) : folder ? (
@@ -172,10 +181,12 @@ export default function NotesList({
           </div>
         ) : (
           <>
-            {unfiled.length > 0 && section('Unfiled', unfiled, 'unfiled')}
+            {unfiled.length > 0 && section('Unfiled', unfiled, 'unfiled', null)}
             {folders
               .filter((f) => inFolder(f.id).length > 0)
-              .map((f) => section(f.title, inFolder(f.id), f.id, () => onOpenFolder(f.id)))}
+              .map((f) =>
+                section(f.title, inFolder(f.id), f.id, f.id, () => onOpenFolder(f.id))
+              )}
           </>
         )}
       </div>
@@ -330,12 +341,14 @@ function NoteTile({
           style={{
             padding: '5px 9px',
             borderRadius: 6,
-            fontSize: 11,
             color: 'var(--text-dim)',
             border: '1px solid var(--border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          ✕
+          <Icon name="trash" size={12} />
         </button>
       </div>
     </div>

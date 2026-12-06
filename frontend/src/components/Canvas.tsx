@@ -1,10 +1,9 @@
-/* frontend/src/components/Canvas.tsx — A4 page canvas with a compact toolbar.
+/* frontend/src/components/Canvas.tsx — Focused A4 note view (Notability-style).
  *
- * Geometry: every pointer position is converted into A4 page units
- * (794 × 1123 at 96dpi) before it is stored, so a stroke keeps its exact
- * place on the page regardless of window size, zoom or export resolution.
+ * No sidebars. Top bar: back arrow (left), tool + colour + width (center),
+ * undo/redo/share (right). A4 page centred below.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import type { Stroke } from '@/types';
 import { A4 } from '@/types';
@@ -13,22 +12,13 @@ import { createStroke, strokeBounds } from '@/lib/strokes';
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
 const PADDING = 28;
-const PEN_WIDTHS = [4, 8, 16, 28];
-const HIGHLIGHTER_WIDTH = 34;
-
-/* Ink colours that stay legible on white A4 paper (the shared PALETTE is
- * tuned for the dark theme, so the page gets its own ramp). */
-const INK_PALETTE = [
-  '#111827', '#374151', '#6b7280', '#7f1d1d',
-  '#b91c1c', '#c2410c', '#b45309', '#a16207',
-  '#166534', '#047857', '#0f766e', '#1d4ed8',
-  '#4338ca', '#6d28d9', '#a21caf', '#be185d',
-];
+const PEN_WIDTHS = [2, 4, 6, 8];
+const HIGHLIGHTER_WIDTH = 18;
 
 type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso';
 
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
-  { id: 'pen', label: 'Pen', icon: '✒️' },
+  { id: 'pen', label: 'Pen', icon: '🖊️' },
   { id: 'highlighter', label: 'Highlighter', icon: '🖍️' },
   { id: 'eraser', label: 'Eraser', icon: '🧽' },
   { id: 'lasso', label: 'Lasso', icon: '🔗' },
@@ -45,7 +35,6 @@ export default function Canvas() {
   const lassoRef = useRef<PagePoint[]>([]);
   const sizeRef = useRef({ w: 0, h: 0 });
   const redrawRef = useRef<() => void>(() => {});
-  const [toolMenuOpen, setToolMenuOpen] = useState(false);
 
   const tool = useAppStore((s) => s.tool);
   const penColor = useAppStore((s) => s.penColor);
@@ -55,12 +44,10 @@ export default function Canvas() {
   const noteTitle = useAppStore(
     (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
   );
-  const strokeCount = useAppStore(
-    (s) => s.notes.find((n) => n.id === s.activeNoteId)?.strokes.length ?? 0
-  );
   const updateNote = useAppStore((s) => s.updateNote);
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
+  const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
 
   const activeStrokes = useCallback((): Stroke[] => {
     const { notes, activeNoteId: id } = useAppStore.getState();
@@ -87,7 +74,6 @@ export default function Canvas() {
       const canvas = canvasRef.current!;
       const rect = canvas.getBoundingClientRect();
       const { scale, offsetX, offsetY } = layout();
-      /* CSS px within the canvas → page units */
       const cssX = ((clientX - rect.left) / rect.width) * sizeRef.current.w;
       const cssY = ((clientY - rect.top) / rect.height) * sizeRef.current.h;
       return { x: (cssX - offsetX) / scale, y: (cssY - offsetY) / scale };
@@ -105,7 +91,6 @@ export default function Canvas() {
     if (s.points.length === 0) return;
     ctx.beginPath();
     if (s.points.length === 1) {
-      /* A tap is a dot, not nothing. */
       ctx.arc(s.points[0].x, s.points[0].y, Math.max(s.width / 2, 0.6), 0, Math.PI * 2);
       ctx.fillStyle = s.color;
       ctx.fill();
@@ -132,11 +117,9 @@ export default function Canvas() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
-    /* Desk background */
     ctx.fillStyle = '#1a1a20';
     ctx.fillRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
-    /* Page shadow */
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
@@ -148,17 +131,14 @@ export default function Canvas() {
     ctx.shadowColor = 'transparent';
     ctx.restore();
 
-    /* Paper + content */
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
-    /* Subtle page border */
     ctx.strokeStyle = 'rgba(0,0,0,0.12)';
     ctx.lineWidth = 1 / scale;
     ctx.strokeRect(0, 0, PAGE_W, PAGE_H);
 
-    /* Margin guide */
     ctx.strokeStyle = 'rgba(168,85,247,0.18)';
     ctx.setLineDash([6 / scale, 6 / scale]);
     ctx.strokeRect(40, 40, PAGE_W - 80, PAGE_H - 80);
@@ -166,7 +146,6 @@ export default function Canvas() {
 
     for (const s of activeStrokes()) paintStroke(ctx, s);
 
-    /* Lasso trace */
     if (tool === 'lasso' && lassoRef.current.length > 1) {
       ctx.save();
       ctx.strokeStyle = '#a855f7';
@@ -181,7 +160,6 @@ export default function Canvas() {
       ctx.restore();
     }
 
-    /* Selection boxes */
     if (selectedStrokeIds.length > 0) {
       const selected = new Set(selectedStrokeIds);
       ctx.strokeStyle = '#a855f7';
@@ -233,7 +211,6 @@ export default function Canvas() {
     draw();
   }, [draw, activeNoteId]);
 
-  /* Redraw whenever this note's stroke list changes length (new/erased stroke). */
   useEffect(() => {
     const unsub = useAppStore.subscribe((state, prev) => {
       const cur = state.notes.find((n) => n.id === state.activeNoteId)?.strokes.length;
@@ -302,7 +279,6 @@ export default function Canvas() {
       if (!activeStrokeRef.current) return;
       const pts = activeStrokeRef.current.points;
       const last = pts[pts.length - 1];
-      /* Skip sub-pixel jitter to keep files small. */
       if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.8) return;
       pts.push(p);
       useAppStore.getState().replaceStroke(activeStrokeRef.current.id, {
@@ -332,14 +308,14 @@ export default function Canvas() {
           );
         })
         .map((s) => s.id);
-      useAppStore.getState().setSelectedStrokeIds(ids);
+      setSelectedStrokeIds(ids);
     }
     lassoRef.current = [];
     activeStrokeRef.current = null;
     draw();
-  }, [activeStrokes, draw, tool]);
+  }, [activeStrokes, draw, setSelectedStrokeIds, tool]);
 
-  /* ---------- footer actions ---------- */
+  /* ---------- page actions ---------- */
 
   const clearPage = useCallback(() => {
     const state = useAppStore.getState();
@@ -351,7 +327,6 @@ export default function Canvas() {
   }, [draw]);
 
   const exportPng = useCallback(() => {
-    /* Export at full A4 resolution (794 × 1123) on white paper. */
     const out = document.createElement('canvas');
     out.width = PAGE_W;
     out.height = PAGE_H;
@@ -370,161 +345,199 @@ export default function Canvas() {
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0 }}>
-      {/* Note title + toolbar */}
+      {/* Top bar: back (left), tools (center), undo/redo/share (right) */}
       <header
         style={{
           height: 56,
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
+          gap: 8,
           padding: '0 20px',
           borderBottom: '1px solid var(--border)',
           background: 'var(--surface)',
         }}
       >
-        <input
-          value={noteTitle}
-          placeholder="Untitled Note"
-          onChange={(e) => {
-            if (!activeNoteId) return;
-            updateNote(activeNoteId, { title: e.target.value });
-          }}
-          style={{
-            background: 'transparent',
-            border: '1px solid transparent',
-            borderRadius: 8,
-            color: 'var(--text)',
-            fontSize: 16,
-            fontWeight: 700,
-            padding: '6px 10px',
-            minWidth: 160,
-            maxWidth: 340,
-            fontFamily: 'var(--font-ui)',
-          }}
-          onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
-          onBlur={(e) => (e.currentTarget.style.borderColor = 'transparent')}
-        />
+        {/* Back */ }
+        <button
+          className="btn"
+          style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, padding: 0 }}
+          title="Back"
+        >
+          ←
+        </button>
+
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
+          {/* Note title */ }
+          <input
+            value={noteTitle}
+            placeholder="Untitled Note"
+            onChange={(e) => {
+              if (!activeNoteId) return;
+              updateNote(activeNoteId, { title: e.target.value });
+            }}
+            style={{
+              background: 'transparent',
+              border: '1px solid transparent',
+              borderRadius: 6,
+              color: 'var(--text)',
+              fontSize: 15,
+              fontWeight: 700,
+              padding: '4px 8px',
+              minWidth: 120,
+              maxWidth: 260,
+              fontFamily: 'var(--font-ui)',
+              textAlign: 'center',
+            }}
+            onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
+            onBlur={(e) => (e.currentTarget.style.borderColor = 'transparent')}
+          />
+
+          {/* Tool row */ }
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            {TOOLS.map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTool(t.id)}
+                title={t.label}
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 16,
+                  border: `1px solid ${tool === t.id ? 'var(--border-focus)' : 'var(--border)'}`,
+                  background: tool === t.id ? 'var(--surface-lift)' : 'transparent',
+                  color: 'var(--text)',
+                  cursor: 'pointer',
+                }}
+              >
+                {t.icon}
+              </button>
+            ))}
+            <div style={{ width: 1, height: 24, background: 'var(--border)' }} />
+            <button
+              className="btn"
+              onClick={() => setPen(penColor, penWidth)}
+              style={{ width: 30, height: 30, borderRadius: 6, background: penColor, border: '1px solid #000', cursor: 'pointer' }}
+            />
+            <button
+              className="btn"
+              onClick={() => {
+                const opts = penWidthOptions;
+                const idx = opts.indexOf(penWidth);
+                const next = opts[(idx + 1) % opts.length];
+                setPen(penColor, next);
+              }}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 6,
+                border: '1px solid var(--border)',
+                background: 'var(--surface-lift)',
+                color: 'var(--text)',
+                cursor: 'pointer',
+                fontSize: 11,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {penWidth}
+            </button>
+          </div>
+        </div>
 
         <div style={{ flex: 1 }} />
 
-        {/* Tool menu */}
-        <div style={{ position: 'relative' }}>
+        {/* Right: undo/redo/share */ }
+        <div style={{ display: 'flex', gap: 6 }}>
           <button
             className="btn"
-            onClick={() => setToolMenuOpen((v) => !v)}
-            style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', fontSize: 12 }}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'transparent',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: 16,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            title="Undo"
           >
-            {TOOLS.find((t) => t.id === tool)?.icon}{' '}
-            {TOOLS.find((t) => t.id === tool)?.label}
-            <span style={{ color: 'var(--text-muted)', fontSize: 10 }}>▾</span>
+            ↩
           </button>
-
-          {toolMenuOpen && (
-            <div
-              className="glass-panel"
-              style={{
-                position: 'absolute',
-                top: 46,
-                right: 0,
-                width: 236,
-                borderRadius: 12,
-                padding: 10,
-                zIndex: 30,
-              }}
-            >
-              <div className="section-header" style={{ paddingLeft: 6 }}>
-                Tool
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                {TOOLS.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => {
-                      setTool(t.id);
-                      setToolMenuOpen(false);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      fontSize: 13,
-                      fontFamily: 'var(--font-ui)',
-                      fontWeight: 600,
-                      textAlign: 'left',
-                      color: 'var(--text)',
-                      background: tool === t.id ? 'var(--accent-glow)' : 'transparent',
-                      border: `1px solid ${tool === t.id ? 'var(--border-focus)' : 'transparent'}`,
-                    }}
-                  >
-                    <span>{t.icon}</span>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="section-header" style={{ paddingLeft: 6, marginTop: 12 }}>
-                Colour
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
-                {INK_PALETTE.map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => setPen(c, penWidth)}
-                    title={c}
-                    style={{
-                      height: 22,
-                      borderRadius: 6,
-                      background: c,
-                      border:
-                        penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
-                    }}
-                  />
-                ))}
-              </div>
-
-              <div className="section-header" style={{ paddingLeft: 6, marginTop: 12 }}>
-                Size
-              </div>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {penWidthOptions.map((w) => (
-                  <button
-                    key={w}
-                    onClick={() => setPen(penColor, w)}
-                    style={{
-                      flex: 1,
-                      padding: '6px 0',
-                      borderRadius: 6,
-                      fontSize: 11,
-                      color: 'var(--text)',
-                      background: penWidth === w ? 'var(--surface-lift)' : 'transparent',
-                      border: `1px solid ${penWidth === w ? 'var(--border-focus)' : 'var(--border)'}`,
-                    }}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+          <button
+            className="btn"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'transparent',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: 16,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            title="Redo"
+          >
+            ↪
+          </button>
+          <button
+            className="btn"
+            onClick={exportPng}
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'transparent',
+              color: 'var(--pixel-yellow)',
+              cursor: 'pointer',
+              fontSize: 16,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            title="Export PNG"
+          >
+            ⬇
+          </button>
+          <button
+            className="btn"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'transparent',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: 14,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            title="More"
+          >
+            ⋮
+          </button>
         </div>
-
-        <button
-          className="btn"
-          onClick={exportPng}
-          style={{ padding: '8px 14px', fontSize: 12, color: 'var(--pixel-yellow)' }}
-        >
-          Export PNG
-        </button>
       </header>
 
-      {/* Page viewport */}
+      {/* Page viewport */ }
       <div
         ref={boxRef}
-        style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden' }}
-        onPointerDown={() => setToolMenuOpen(false)}
+        style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
       >
         <canvas
           ref={canvasRef}
@@ -541,55 +554,34 @@ export default function Canvas() {
         />
       </div>
 
-      {/* Status bar */}
+      {/* Status bar */ }
       <footer
         style={{
-          height: 42,
+          height: 34,
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
-          gap: 12,
+          gap: 10,
           padding: '0 20px',
           borderTop: '1px solid var(--border)',
           background: 'var(--surface)',
-          fontSize: 12,
+          fontSize: 11,
           color: 'var(--text-muted)',
         }}
       >
-        <span>
-          A4 · {A4.mmWidth} × {A4.mmHeight} mm
-        </span>
+        <span>A4 · 210 × 297 mm</span>
         <span style={{ color: 'var(--border)' }}>|</span>
-        <span>{strokeCount} strokes</span>
+        <span>{activeStrokes().length} strokes</span>
         {selectedStrokeIds.length > 0 && (
           <>
             <span style={{ color: 'var(--border)' }}>|</span>
             <span style={{ color: 'var(--border-focus)' }}>
               {selectedStrokeIds.length} selected
             </span>
-            <button
-              className="btn"
-              onClick={() => {
-                const state = useAppStore.getState();
-                const keep = (state.notes.find((n) => n.id === state.activeNoteId)?.strokes ?? []).filter(
-                  (s) => !state.selectedStrokeIds.includes(s.id)
-                );
-                state.setStrokes(keep);
-                state.setSelectedStrokeIds([]);
-                draw();
-              }}
-              style={{ padding: '4px 10px', fontSize: 11 }}
-            >
-              Delete selection
-            </button>
           </>
         )}
         <div style={{ flex: 1 }} />
-        <button
-          className="btn"
-          onClick={clearPage}
-          style={{ padding: '6px 12px', fontSize: 11 }}
-        >
+        <button className="btn" onClick={clearPage} style={{ padding: '4px 10px', fontSize: 11 }}>
           Clear page
         </button>
       </footer>

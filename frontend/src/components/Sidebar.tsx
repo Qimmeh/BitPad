@@ -5,14 +5,16 @@
  */
 import { useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import Icon from '@/components/Icon';
+import type { IconName } from '@/components/Icon';
 import type { Folder, Note } from '@/types';
 
 type NavId = 'home' | 'notes' | 'gallery';
 
-const NAV: { id: NavId; label: string; icon: string }[] = [
-  { id: 'home', label: 'Home', icon: '🏠' },
-  { id: 'notes', label: 'All Notes', icon: '📄' },
-  { id: 'gallery', label: 'Gallery', icon: '🖼️' },
+const NAV: { id: NavId; label: string; icon: IconName }[] = [
+  { id: 'home', label: 'Home', icon: 'home' },
+  { id: 'notes', label: 'All Notes', icon: 'note' },
+  { id: 'gallery', label: 'Gallery', icon: 'grid' },
 ];
 
 export default function Sidebar({
@@ -71,9 +73,9 @@ export default function Sidebar({
       <div style={{ height: 60, display: 'flex', alignItems: 'center', padding: '0 16px' }}>
         <button
           title="Settings"
-          style={{ width: 32, height: 32, borderRadius: 8, fontSize: 17, color: 'var(--text-muted)' }}
+          style={{ width: 32, height: 32, borderRadius: 8, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         >
-          ⚙️
+          <Icon name="gear" size={18} />
         </button>
         <div style={{ flex: 1 }} />
       </div>
@@ -113,7 +115,7 @@ export default function Sidebar({
                 textAlign: 'left',
               }}
             >
-              <span style={{ fontSize: 16 }}>{item.icon}</span>
+              <Icon name={item.icon} size={16} />
               <span style={{ flex: 1 }}>{item.label}</span>
               <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>
                 {item.id === 'notes' ? notes.length : ''}
@@ -136,13 +138,14 @@ export default function Sidebar({
             width: 24,
             height: 24,
             borderRadius: 6,
-            fontSize: 14,
-            lineHeight: 1,
             color: 'var(--pixel-yellow)',
             border: '1px solid var(--border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
-          +
+          <Icon name="plus" size={13} />
         </button>
       </div>
 
@@ -182,13 +185,13 @@ export default function Sidebar({
                   height: 18,
                   borderRadius: 4,
                   background: folder.color,
+                  color: '#1a1a20',
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 10,
                 }}
               >
-                📁
+                <Icon name="folder" size={11} strokeWidth={2} />
               </span>
 
               {editingId === folder.id ? (
@@ -245,12 +248,14 @@ export default function Sidebar({
                   width: 20,
                   height: 20,
                   borderRadius: 4,
-                  fontSize: 10,
                   color: 'var(--text-dim)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                   opacity: 0.7,
                 }}
               >
-                ✕
+                <Icon name="close" size={10} />
               </button>
             </div>
           );

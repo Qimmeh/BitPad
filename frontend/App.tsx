@@ -14,6 +14,7 @@ import Home from '@/components/Home';
 import Gallery from '@/components/Gallery';
 import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
+import Icon from '@/components/Icon';
 import type { Folder, Note } from '@/types';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery';
@@ -212,15 +213,18 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--bg)' }}>
-        <Sidebar
-          folders={folders}
-          notes={notes}
-          activeNav={view}
-          activeFolderId={activeFolderId}
-          onNav={handleNav}
-          onOpenFolder={openFolder}
-          onNewFolder={newFolder}
-        />
+        {/* Sidebar only shows when NOT in focused canvas view */}
+        {!isCanvas && (
+          <Sidebar
+            folders={folders}
+            notes={notes}
+            activeNav={view}
+            activeFolderId={activeFolderId}
+            onNav={handleNav}
+            onOpenFolder={openFolder}
+            onNewFolder={newFolder}
+          />
+        )}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           {/* Top bar */}
@@ -242,7 +246,7 @@ export default function App() {
                 title="Back"
                 style={{ width: 36, height: 36, fontSize: 15, padding: 0 }}
               >
-                ←
+                <Icon name="arrow-left" size={16} />
               </button>
             ) : null}
             <div
@@ -260,23 +264,29 @@ export default function App() {
             </div>
             <div style={{ flex: 1 }} />
 
-            <button className="btn" onClick={newFolder} style={{ padding: '9px 14px', fontSize: 12 }}>
-              📁 New Folder
-            </button>
-            <button
-              className="btn primary"
-              onClick={() => newNote()}
-              style={{
-                padding: '9px 16px',
-                fontSize: 12,
-                display: 'flex',
-                alignItems: 'center',
-                gap: 6,
-                boxShadow: '0 4px 12px rgba(251, 191, 36, 0.35)',
-              }}
-            >
-              <span style={{ fontSize: 15 }}>+</span> New Note
-            </button>
+            {!isCanvas && (
+              <>
+                <button className="btn" onClick={newFolder} style={{ padding: '9px 14px', fontSize: 12 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <Icon name="folder" size={14} /> New Folder
+                  </span>
+                </button>
+                <button
+                  className="btn primary"
+                  onClick={() => newNote()}
+                  style={{
+                    padding: '9px 16px',
+                    fontSize: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    boxShadow: '0 4px 12px rgba(251, 191, 36, 0.35)',
+                  }}
+                >
+                  <Icon name="plus" size={14} /> New Note
+                </button>
+              </>
+            )}
           </header>
 
           {/* Content */}
