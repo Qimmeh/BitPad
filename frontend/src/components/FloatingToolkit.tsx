@@ -245,10 +245,8 @@ export default function FloatingToolkit() {
     <div
       ref={dockRef}
       style={style}
-      onMouseDown={onDragStart}
-      onTouchStart={onDragStart}
     >
-      {/* Drag handle */}
+      {/* Drag handle — the only place that starts a drag */}
       <div
         style={{
           width: isHorizontal ? 22 : 6,
@@ -258,6 +256,8 @@ export default function FloatingToolkit() {
           marginBottom: isHorizontal ? 6 : 0,
           marginRight: !isHorizontal ? 6 : 0,
         }}
+        onMouseDown={onDragStart}
+        onTouchStart={onDragStart}
       />
 
       {/* LAYER 1 — tool picker */}
@@ -267,6 +267,8 @@ export default function FloatingToolkit() {
           return (
             <button
               key={t.id}
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
               onClick={() => setTool(t.id)}
               title={t.label}
               style={{
@@ -315,6 +317,8 @@ export default function FloatingToolkit() {
             {PALETTE.map((c) => (
               <button
                 key={c}
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
                 onClick={() => setPen(c, penWidth)}
                 title={c}
                 style={{
@@ -345,6 +349,8 @@ export default function FloatingToolkit() {
               min="1"
               max="12"
               value={penWidth}
+              onMouseDown={(e) => e.stopPropagation()}
+              onTouchStart={(e) => e.stopPropagation()}
               onChange={(e) => setPen(penColor, Number(e.target.value))}
               style={{
                 width: '100%',
@@ -361,6 +367,8 @@ export default function FloatingToolkit() {
               return (
                 <button
                   key={s.id}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onTouchStart={(e) => e.stopPropagation()}
                   onClick={() => setStrokeStyle(s.id)}
                   title={s.id}
                   style={{
