@@ -7,13 +7,35 @@ export type Stroke = {
   points: { x: number; y: number }[];
 };
 
+/* Folder — a real container for notes (not a note whose title starts with
+ * "Folder"). Stored as its own JSON file so the hierarchy survives restarts. */
+export type Folder = {
+  id: string;
+  title: string;
+  color: string;
+  createdAt: number;
+  updatedAt: number;
+};
+
 export type Note = {
   id: string;
   title: string;
   strokes: Stroke[];
   updatedAt: number;
   createdAt: number;
+  folderId: string | null; /* null = top-level (unfiled) */
 };
+
+/* A4 page geometry at 96 CSS px per inch (210 × 297 mm). The canvas is laid
+ * out in these units, so a stroke drawn at any zoom level keeps its position
+ * relative to the page. */
+export const A4 = {
+  width: 794,
+  height: 1123,
+  /* mm, for the page footer label */
+  mmWidth: 210,
+  mmHeight: 297,
+} as const;
 
 export type AppTheme = {
   background: string;
@@ -61,4 +83,13 @@ export const EMPTY_NOTE: Note = {
   strokes: [],
   updatedAt: Date.now(),
   createdAt: Date.now(),
+  folderId: null,
+};
+
+export const EMPTY_FOLDER: Folder = {
+  id: '',
+  title: 'Untitled Folder',
+  color: '#FFD700',
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
 };

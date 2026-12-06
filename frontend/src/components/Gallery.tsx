@@ -14,7 +14,7 @@ export function renderThumbnail(strokes: Stroke[]): string {
   canvas.height = THUMB_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas.toDataURL();
-  ctx.fillStyle = '#000000';
+  ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, THUMB_W, THUMB_H);
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -167,7 +167,7 @@ export default function Gallery({
                   width: '100%',
                   borderRadius: 4,
                   overflow: 'hidden',
-                  background: 'var(--canvas-bg)',
+                  background: '#ffffff',
                 }}
               >
                 <img

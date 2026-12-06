@@ -1,7 +1,7 @@
 /* backend/src/preload.ts — contextBridge exposing a typed API to the renderer.
  *
- * The renderer never touches the filesystem directly; every note operation
- * goes through IPC to the main process (local-first, secure by default).
+ * The renderer never touches the filesystem directly; every note/folder
+ * operation goes through IPC to the main process (local-first, secure by default).
  */
 import { contextBridge, ipcRenderer } from 'electron';
 
@@ -11,9 +11,26 @@ export type Note = {
   strokes: any[];
   updatedAt: number;
   createdAt: number;
+  folderId: string | null;
+};
+
+export type Folder = {
+  id: string;
+  title: string;
+  color: string;
+  createdAt: number;
+  updatedAt: number;
 };
 
 const api = {
+  /* Folders */
+  listFolders: () => ipcRenderer.invoke('folders:list'),
+  createFolder: (folder: Partial<Folder> & { title?: string }) =>
+    ipcRenderer.invoke('folders:create', folder),
+  saveFolder: (folder: Folder) => ipcRenderer.invoke('folders:save', folder),
+  deleteFolder: (id: string) => ipcRenderer.invoke('folders:delete', id),
+
+  /* Notes */
   listNotes: () => ipcRenderer.invoke('notes:list'),
   getNote: (id: string) => ipcRenderer.invoke('notes:get', id),
   createNote: (note: Omit<Note, 'id'>) => ipcRenderer.invoke('notes:create', note),

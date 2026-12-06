@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const NOTES_DIR = path.join(app.getPath('userData'), 'notes');
+const FOLDERS_DIR = path.join(app.getPath('userData'), 'folders');
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL ?? '';
 const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 
@@ -17,8 +18,16 @@ function ensureNotesDir() {
   if (!fs.existsSync(NOTES_DIR)) fs.mkdirSync(NOTES_DIR, { recursive: true });
 }
 
+function ensureFoldersDir() {
+  if (!fs.existsSync(FOLDERS_DIR)) fs.mkdirSync(FOLDERS_DIR, { recursive: true });
+}
+
 function notePath(id: string) {
   return path.join(NOTES_DIR, `${id}.json`);
+}
+
+function folderPath(id: string) {
+  return path.join(FOLDERS_DIR, `${id}.json`);
 }
 
 async function sbfetch(input: string, init: RequestInit = {}) {
@@ -80,6 +89,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   ensureNotesDir();
+  ensureFoldersDir();
   createWindow();
   await syncFromCloud();
 });
@@ -98,12 +108,17 @@ app.on('window-all-closed', () => {
 ipcMain.handle('notes:list', async () => {
   ensureNotesDir();
   const files = fs.readdirSync(NOTES_DIR).filter((f) => f.endsWith('.json'));
-  const records: Array<{ id: string; title: string; updatedAt: number }> = [];
+  const records: Array<{ id: string; title: string; updatedAt: number; folderId: string | null }> = [];
   for (const f of files) {
     try {
       const raw = fs.readFileSync(notePath(f.replace('.json', '')), 'utf8');
       const note = JSON.parse(raw);
-      records.push({ id: note.id, title: note.title || 'Untitled', updatedAt: note.updatedAt });
+      records.push({
+        id: note.id,
+        title: note.title || 'Untitled',
+        updatedAt: note.updatedAt,
+        folderId: note.folderId ?? null,
+      });
     } catch {
       /* skip corrupt files */
     }
@@ -124,7 +139,7 @@ ipcMain.handle('notes:get', async (_e, id: string) => {
 ipcMain.handle('notes:create', async (_e, note: any) => {
   ensureNotesDir();
   const id = note.id || crypto.randomUUID();
-  const full = { ...note, id, updatedAt: Date.now(), createdAt: Date.now() };
+  const full = { ...note, id, updatedAt: Date.now(), createdAt: Date.now(), folderId: note.folderId ?? null };
   fs.writeFileSync(notePath(id), JSON.stringify(full, null, 2));
   return id;
 });
@@ -141,6 +156,49 @@ ipcMain.handle('notes:save', async (_e, note: any) => {
 ipcMain.handle('notes:delete', async (_e, id: string) => {
   try {
     fs.unlinkSync(notePath(id));
+  } catch {
+    /* ignore missing */
+  }
+  return { ok: true };
+});
+
+/* ---------- IPC: folders ---------- */
+
+ipcMain.handle('folders:list', async () => {
+  ensureFoldersDir();
+  const files = fs.readdirSync(FOLDERS_DIR).filter((f) => f.endsWith('.json'));
+  const records: Array<{ id: string; title: string; createdAt: number }> = [];
+  for (const f of files) {
+    try {
+      const raw = fs.readFileSync(folderPath(f.replace('.json', '')), 'utf8');
+      const folder = JSON.parse(raw);
+      records.push({ id: folder.id, title: folder.title || 'Untitled Folder', createdAt: folder.createdAt });
+    } catch {
+      /* skip corrupt files */
+    }
+  }
+  records.sort((a, b) => b.createdAt - a.createdAt);
+  return records;
+});
+
+ipcMain.handle('folders:create', async (_e, folder: any) => {
+  ensureFoldersDir();
+  const id = folder.id || crypto.randomUUID();
+  const full = { ...folder, id, createdAt: Date.now(), updatedAt: Date.now() };
+  fs.writeFileSync(folderPath(id), JSON.stringify(full, null, 2));
+  return id;
+});
+
+ipcMain.handle('folders:save', async (_e, folder: any) => {
+  ensureFoldersDir();
+  const full = { ...folder, updatedAt: Date.now() };
+  fs.writeFileSync(folderPath(folder.id), JSON.stringify(full, null, 2));
+  return { ok: true };
+});
+
+ipcMain.handle('folders:delete', async (_e, id: string) => {
+  try {
+    fs.unlinkSync(folderPath(id));
   } catch {
     /* ignore missing */
   }

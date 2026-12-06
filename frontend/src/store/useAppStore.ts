@@ -1,17 +1,20 @@
 /* frontend/src/store/useAppStore.ts — global app state (Zustand).
  *
- * Single source of truth for notes, the active note, canvas strokes, and UI
- * state. The active note's strokes live inside notes[].strokes.
+ * Single source of truth for notes, folders, the active note/folder,
+ * canvas strokes, and UI state. Local-first: in-memory is authoritative,
+ * disk writes are fire-and-forget via Electron IPC.
  */
 import { create } from 'zustand';
-import type { Note, Stroke } from '@/types';
+import type { Folder, Note, Stroke } from '@/types';
 import { newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
 
 interface AppState {
   /* Notes */
   notes: Note[];
+  folders: Folder[];
   activeNoteId: string | null;
+  activeFolderId: string | null;
   isLoading: boolean;
 
   /* Canvas UI */
@@ -24,10 +27,16 @@ interface AppState {
 
   /* Actions */
   setNotes: (notes: Note[]) => void;
+  setFolders: (folders: Folder[]) => void;
   setActiveNote: (id: string | null) => void;
-  addNote: (note: { title?: string }) => string;
+  setActiveFolder: (id: string | null) => void;
+  addFolder: (folder: { title?: string }) => string;
+  addNote: (note: { title?: string; folderId?: string | null }) => string;
   updateNote: (id: string, patch: Partial<Note>) => void;
+  updateFolder: (id: string, patch: Partial<Folder>) => void;
+  moveNoteToFolder: (noteId: string, folderId: string | null) => void;
   deleteNote: (id: string) => void;
+  deleteFolder: (id: string) => void;
   setStrokes: (strokes: Stroke[]) => void;
   addStroke: (stroke: Stroke) => void;
   replaceStroke: (id: string, stroke: Stroke) => void;
@@ -48,20 +57,42 @@ const DEFAULT_PALETTE: string[] = [
 
 export const useAppStore = create<AppState>((set, get) => ({
   notes: [],
+  folders: [],
   activeNoteId: null,
+  activeFolderId: null,
   isLoading: true,
   tool: 'pen',
-  penColor: '#F0E6D2',
-  penWidth: 2,
+  penColor: '#111827',
+  penWidth: 8,
   isErasing: false,
   palette: DEFAULT_PALETTE,
   selectedStrokeIds: [],
 
   setNotes: (notes) => set({ notes }),
 
+  setFolders: (folders) => set({ folders }),
+
   setActiveNote: (id) => set({ activeNoteId: id }),
 
-  addNote: (note: { title?: string }) => {
+  setActiveFolder: (id) => set({ activeFolderId: id }),
+
+  addFolder: (folder: { title?: string }) => {
+    const id = newStrokeId();
+    const full: Folder = {
+      id,
+      title: folder.title ?? 'Untitled Folder',
+      color: DEFAULT_PALETTE[get().folders.length % DEFAULT_PALETTE.length],
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    set((state) => ({ folders: [full, ...state.folders], activeFolderId: id }));
+    void db
+      .createFolder({ id, title: full.title, color: full.color })
+      .catch((err) => console.error('[bitpad] failed to persist new folder:', err));
+    return id;
+  },
+
+  addNote: (note: { title?: string; folderId?: string | null }) => {
     const id = newStrokeId();
     const full: Note = {
       id,
@@ -69,22 +100,61 @@ export const useAppStore = create<AppState>((set, get) => ({
       strokes: [],
       updatedAt: Date.now(),
       createdAt: Date.now(),
+      folderId: note.folderId ?? null,
     };
-    set((state) => ({ notes: [full, ...state.notes], activeNoteId: id }));
-    /* Persist to disk (local-first). Fire-and-forget — the in-memory note
-     * is authoritative; a write failure must not block drawing. */
-    void db.createNote({ id, title: note.title }).catch((err) =>
-      console.error('[bitpad] failed to persist new note:', err)
+    set((state) => ({
+      notes: [full, ...state.notes],
+      activeNoteId: id,
+      activeFolderId: note.folderId ?? null,
+    }));
+    /* Persist to disk (local-first). Fire-and-forget. */
+    void db.createNote({ id, title: note.title, folderId: full.folderId }).catch(
+      (err) => console.error('[bitpad] failed to persist new note:', err)
     );
     return id;
   },
 
-  updateNote: (id, patch) =>
+  updateNote: (id, patch) => {
     set((state) => ({
       notes: state.notes.map((n) =>
-        n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n,
+        n.id === id ? { ...n, ...patch, updatedAt: Date.now() } : n
       ),
-    })),
+    }));
+    const updated = get().notes.find((n) => n.id === id);
+    if (updated) {
+      void db.saveNote(updated).catch((err) =>
+        console.error('[bitpad] failed to persist note update:', err)
+      );
+    }
+  },
+
+  updateFolder: (id, patch) => {
+    set((state) => ({
+      folders: state.folders.map((f) =>
+        f.id === id ? { ...f, ...patch, updatedAt: Date.now() } : f
+      ),
+    }));
+    const updated = get().folders.find((f) => f.id === id);
+    if (updated) {
+      void db.saveFolder(updated).catch((err) =>
+        console.error('[bitpad] failed to persist folder update:', err)
+      );
+    }
+  },
+
+  moveNoteToFolder: (noteId, folderId) => {
+    set((state) => ({
+      notes: state.notes.map((n) =>
+        n.id === noteId ? { ...n, folderId, updatedAt: Date.now() } : n
+      ),
+    }));
+    const updated = get().notes.find((n) => n.id === noteId);
+    if (updated) {
+      void db.saveNote(updated).catch((err) =>
+        console.error('[bitpad] failed to move note:', err)
+      );
+    }
+  },
 
   deleteNote: (id) => {
     set((state) => {
@@ -99,12 +169,43 @@ export const useAppStore = create<AppState>((set, get) => ({
     );
   },
 
+  deleteFolder: (id) => {
+    const unfiled: Note[] = [];
+    set((state) => {
+      const folders = state.folders.filter((f) => f.id !== id);
+      /* Notes are never deleted with their folder — they become unfiled. */
+      const notes = state.notes.map((n) => {
+        if (n.folderId !== id) return n;
+        const next = { ...n, folderId: null, updatedAt: Date.now() };
+        unfiled.push(next);
+        return next;
+      });
+      return {
+        folders,
+        notes,
+        activeFolderId: state.activeFolderId === id ? null : state.activeFolderId,
+        activeNoteId:
+          state.activeNoteId && notes.find((n) => n.id === state.activeNoteId)
+            ? state.activeNoteId
+            : notes[0]?.id ?? null,
+      };
+    });
+    for (const n of unfiled) {
+      void db.saveNote(n).catch((err) =>
+        console.error('[bitpad] failed to unfile note:', err)
+      );
+    }
+    void db.deleteFolder(id).catch((err) =>
+      console.error('[bitpad] failed to delete folder from disk:', err)
+    );
+  },
+
   setStrokes: (strokes) => {
     const id = get().activeNoteId;
     if (!id) return;
     set((state) => ({
       notes: state.notes.map((n) =>
-        n.id === id ? { ...n, strokes, updatedAt: Date.now() } : n,
+        n.id === id ? { ...n, strokes, updatedAt: Date.now() } : n
       ),
     }));
   },
@@ -116,7 +217,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       notes: state.notes.map((n) =>
         n.id === id
           ? { ...n, strokes: [...n.strokes, stroke], updatedAt: Date.now() }
-          : n,
+          : n
       ),
     }));
   },
@@ -132,7 +233,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               strokes: n.strokes.map((s: Stroke) => (s.id === id ? stroke : s)),
               updatedAt: Date.now(),
             }
-          : n,
+          : n
       ),
     }));
   },
@@ -143,8 +244,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((state) => ({
       notes: state.notes.map((n) =>
         n.id === noteId
-          ? { ...n, strokes: n.strokes.filter((s: Stroke) => s.id !== id), updatedAt: Date.now() }
-          : n,
+          ? {
+              ...n,
+              strokes: n.strokes.filter((s: Stroke) => s.id !== id),
+              updatedAt: Date.now(),
+            }
+          : n
       ),
     }));
   },
@@ -154,7 +259,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     if (!id) return;
     set((state) => ({
       notes: state.notes.map((n) =>
-        n.id === id ? { ...n, strokes: [], updatedAt: Date.now() } : n,
+        n.id === id ? { ...n, strokes: [], updatedAt: Date.now() } : n
       ),
     }));
   },

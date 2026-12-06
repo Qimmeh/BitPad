@@ -9,17 +9,18 @@ export default function Home({
   onCreateNote,
 }: {
   notes: Note[];
-  onNoteSelect: (id: string | null) => void;
+  onNoteSelect: (id: string|null) => void;
   onCreateNote?: () => void;
 }) {
-  const {
-    addNote,
-    setActiveNote,
-    setStrokes,
-  } = useAppStore();
+  const { addNote, setActiveNote, setStrokes } = useAppStore();
 
+  /* Creating is owned by App (so the new note opens on the canvas); only
+   * fall back to a local create if no handler was passed. */
   const handleNewNote = () => {
-    onCreateNote?.();
+    if (onCreateNote) {
+      onCreateNote();
+      return;
+    }
     const id = addNote({ title: 'Untitled Note' });
     void (async () => {
       const note = await db.getNote(id);
