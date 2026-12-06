@@ -352,4 +352,4 @@ export const useAppStore = create<AppState>((set, get) => ({
   setErasing: (enabled) => set({ isErasing: enabled }),
 
   setLoading: (loading) => set({ isLoading: loading }),
-}));
+  }));

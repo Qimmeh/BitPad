@@ -36,6 +36,11 @@ const api = {
   createNote: (note: Omit<Note, 'id'>) => ipcRenderer.invoke('notes:create', note),
   saveNote: (note: Note) => ipcRenderer.invoke('notes:save', note),
   deleteNote: (id: string) => ipcRenderer.invoke('notes:delete', id),
+
+  /* Window controls */
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -14,6 +14,7 @@ import Home from '@/components/Home';
 import Gallery from '@/components/Gallery';
 import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
+import TitleBar from '@/components/TitleBar';
 import Icon from '@/components/Icon';
 import type { Folder, Note } from '@/types';
 
@@ -212,6 +213,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <TitleBar />
       <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--bg)' }}>
         {/* Sidebar only shows when NOT in focused canvas view */}
         {!isCanvas && (
