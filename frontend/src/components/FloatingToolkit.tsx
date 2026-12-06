@@ -32,6 +32,14 @@ const TOOLBAR_W = 46;   // width when docked vertically (left/right)
 const DOCK_THRESHOLD = 40; // px from an edge to snap-dock
 const FLOAT_MIN_W = 220; // min width when floating
 
+/* Stroke style options — label glyphs for the toolbar buttons. */
+const STROKE_STYLES: { id: 'uniform' | 'pressure' | 'dashed' | 'dotted'; label: string }[] = [
+  { id: 'uniform', label: '—' },
+  { id: 'pressure', label: '▰▱' },
+  { id: 'dashed', label: '- -' },
+  { id: 'dotted', label: '···' },
+];
+
 export default function FloatingToolkit() {
   const tool = useAppStore((s) => s.tool);
   const penColor = useAppStore((s) => s.penColor);
@@ -40,6 +48,8 @@ export default function FloatingToolkit() {
   const redo = useAppStore((s) => s.redo);
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
+  const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
+  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const clearStrokes = useAppStore((s) => s.clearStrokes);
 
   /* ---------- dock / float state ---------- */
@@ -314,6 +324,50 @@ export default function FloatingToolkit() {
             {penColor === c ? '✓' : null}
           </button>
         ))}
+      </div>
+
+      {/* Stroke style selector */}
+      <div
+        style={{
+          display: 'flex',
+          gap: 3,
+          alignItems: 'center',
+          marginLeft: 8,
+          fontSize: 9,
+          fontWeight: 700,
+          fontFamily: 'Courier New, monospace',
+          color: 'var(--text-muted)',
+        }}
+      >
+        {STROKE_STYLES.map((s) => {
+          const active = strokeStyle === s.id;
+          return (
+            <button
+              key={s.id}
+              onClick={() => setStrokeStyle(s.id)}
+              title={s.id}
+              style={{
+                width: 26,
+                height: 20,
+                borderRadius: 4,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 10,
+                border: active
+                  ? '2px solid var(--border-focus)'
+                  : '1px solid rgba(255,255,255,0.25)',
+                background: active
+                  ? 'rgba(168, 85, 247, 0.2)'
+                  : 'rgba(255,255,255,0.06)',
+                color: active ? 'var(--border-focus)' : 'var(--text-muted)',
+                cursor: 'pointer',
+              }}
+            >
+              {s.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* Width quick-toggle */}

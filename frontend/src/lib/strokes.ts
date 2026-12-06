@@ -9,8 +9,9 @@ export function createStroke(
   color: string,
   width: number,
   points: { x: number; y: number }[],
+  style: Stroke['style'] = 'uniform',
 ): Stroke {
-  return { id: newStrokeId(), color, width, points };
+  return { id: newStrokeId(), color, width, points, style };
 }
 
 export function strokeBounds(s: Stroke) {

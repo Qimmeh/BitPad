@@ -58,6 +58,10 @@ interface AppState {
   setSelectedStrokeIds: (ids: string[]) => void;
   setErasing: (enabled: boolean) => void;
   setLoading: (loading: boolean) => void;
+
+  /* Stroke style — applies to new pen/highlighter strokes. */
+  strokeStyle: 'uniform' | 'pressure' | 'dashed' | 'dotted';
+  setStrokeStyle: (style: 'uniform' | 'pressure' | 'dashed' | 'dotted') => void;
 }
 
 const DEFAULT_PALETTE: string[] = [
@@ -78,6 +82,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   isErasing: false,
   palette: DEFAULT_PALETTE,
   selectedStrokeIds: [],
+
+  /* Stroke style */
+  strokeStyle: 'uniform',
 
   /* History (undo/redo) */
   maxHistory: 50,
@@ -330,6 +337,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setPen: (color, width) => set({ penColor: color, penWidth: width, isErasing: false }),
+
+  setStrokeStyle: (style) => set({ strokeStyle: style }),
 
   setTool: (tool) =>
     set({

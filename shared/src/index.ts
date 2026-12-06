@@ -5,6 +5,9 @@ export type Stroke = {
   color: string;
   width: number;
   points: { x: number; y: number }[];
+  /* Stroke style: uniform (constant width), pressure (width fades along the
+   * stroke), dashed, or dotted. Defaults to 'uniform'. */
+  style: 'uniform' | 'pressure' | 'dashed' | 'dotted';
 };
 
 /* Folder — a real container for notes (not a note whose title starts with

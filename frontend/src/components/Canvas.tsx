@@ -37,6 +37,7 @@ export default function Canvas() {
     (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
   );
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
+  const strokeStyle = useAppStore((s) => s.strokeStyle);
 
   const activeStrokes = useCallback((): Stroke[] => {
     const { notes, activeNoteId: id } = useAppStore.getState();
@@ -85,14 +86,43 @@ export default function Canvas() {
       ctx.fill();
       return;
     }
-    ctx.moveTo(s.points[0].x, s.points[0].y);
-    for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+
     ctx.strokeStyle = s.color;
-    ctx.lineWidth = s.width;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.globalAlpha = s.width >= HIGHLIGHTER_WIDTH ? 0.4 : 1;
-    ctx.stroke();
+
+    if (s.style === 'dashed' || s.style === 'dotted') {
+      /* Dashed / dotted — use canvas line dash pattern. */
+      const dash = s.style === 'dotted'
+        ? [Math.max(s.width / 2, 2), Math.max(s.width / 2, 2)]
+        : [Math.max(s.width * 1.5, 6), Math.max(s.width * 0.75, 3)];
+      ctx.setLineDash(dash);
+      ctx.lineWidth = s.width;
+      ctx.moveTo(s.points[0].x, s.points[0].y);
+      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    } else if (s.style === 'pressure') {
+      /* Pressure — width fades from full at the start to 30% at the end,
+       * drawn as short segments so each can have its own width. */
+      const total = s.points.length;
+      for (let i = 0; i < total - 1; i++) {
+        const t = i / Math.max(total - 1, 1);
+        const width = s.width * (1 - t * 0.7); /* 100% -> 30% */
+        ctx.beginPath();
+        ctx.lineWidth = width;
+        ctx.moveTo(s.points[i].x, s.points[i].y);
+        ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y);
+        ctx.stroke();
+      }
+    } else {
+      /* Uniform — constant width solid line (default). */
+      ctx.lineWidth = s.width;
+      ctx.moveTo(s.points[0].x, s.points[0].y);
+      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   };
 
@@ -229,7 +259,7 @@ export default function Canvas() {
         return;
       }
       const width = tool === 'highlighter' ? HIGHLIGHTER_WIDTH : penWidth;
-      const stroke = createStroke(penColor, width, [p]);
+      const stroke = createStroke(penColor, width, [p], strokeStyle);
       activeStrokeRef.current = stroke;
       useAppStore.getState().addStroke(stroke);
       draw();
