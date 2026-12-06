@@ -1,10 +1,13 @@
-/* frontend/src/components/FloatingToolkit.tsx — Notability-style two-row toolkit.
+/* frontend/src/components/FloatingToolkit.tsx — Notability-style toolkit, exact layout.
  *
  * Row 1 (top): scrollable tool picker (pen / pencil / highlighter / eraser / lasso …)
  *   with a › arrow to page to more tools.
- * Row 2 (bottom): color swatches + 3 size presets (small / medium / large dots).
- *   Tapping a size preset opens a fine-tune slider below it that auto-hides
- *   after 1.5s unless the user is actively adjusting it.
+ * Row 2 (bottom): 7 distinct color dots | 3 size circles (visual sizes, no numbers)
+ *   | ~ stroke-style button.
+ *   Tapping a size preset opens a fine-tune slider below it: a line that grows from
+ *   smallest (left) to biggest (right), with a bubble showing the current size.
+ *   Auto-hides after 1.5s unless the user is actively adjusting it.
+ *   Tapping ~ opens a line-style picker popup for 1.5s+.
  *
  * Docking behavior (matches Notability):
  *   • Long-press the drag handle for ~1s to pick the toolkit up.
@@ -14,7 +17,6 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { PALETTE } from '@/types';
 
 type Dock = 'top' | 'bottom' | 'left' | 'right';
 
@@ -39,29 +41,53 @@ const TOOLBAR_W = 44;   // width of layer 1 strip (vertical dock)
 const DOCK_THRESHOLD = 70; // px from an edge to snap-dock
 const BOUNCE_MS = 220;   // bounce-back animation duration
 const LONG_PRESS_MS = 900; // hold time before the toolkit becomes movable
-const SLIDER_HIDE_MS = 1500; // fine-tune slider auto-hide delay
+const POPUP_HIDE_MS = 1500; // popup auto-hide delay
+
+/* 7 distinct colors — first is white for dark mode, rest are clearly different hues. */
+const COLORS: string[] = [
+  '#FFFFFF',  // white
+  '#FF4500',  // orange-red
+  '#FFA500',  // orange
+  '#00CC66',  // emerald green
+  '#4169E1',  // royal blue
+  '#9932CC',  // dark orchid purple
+  '#FF1493',  // deep pink
+];
+
+/* 3 visual size presets — small dot / medium circle / large circle (no numbers). */
+const SIZE_PRESETS = [3, 6, 9];
+
+type StrokeStyleId = 'uniform' | 'pressure' | 'dashed' | 'dotted';
+const STROKE_STYLES: { id: StrokeStyleId; label: string }[] = [
+  { id: 'uniform', label: '─' },
+  { id: 'pressure', label: '▰▱' },
+  { id: 'dashed', label: '- -' },
+  { id: 'dotted', label: '···' },
+];
 
 export default function FloatingToolkit() {
   const tool = useAppStore((s) => s.tool);
   const penColor = useAppStore((s) => s.penColor);
   const penWidth = useAppStore((s) => s.penWidth);
+  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
+  const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
 
   /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const [origin, setOrigin] = useState({ x: 0, y: 0, dock: 'top' as Dock });
   const [isDragging, setIsDragging] = useState(false);
-  /* Which edge slot is currently highlighted while hovering during drag. */
   const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
 
-  /* ---------- size presets + fine-tune slider ---------- */
-  const SIZE_PRESETS = [3, 6, 9]; // small / medium / large
-  const [activePreset, setActivePreset] = useState(1); // index of active preset
-  const [showSlider, setShowSlider] = useState(false);
+  /* ---------- popups ---------- */
+  const [activePreset, setActivePreset] = useState(1); // index of active size preset
+  const [showSizeSlider, setShowSizeSlider] = useState(false);
   const [sliderValue, setSliderValue] = useState(penWidth);
   const [isAdjusting, setIsAdjusting] = useState(false);
+
+  const [showStylePicker, setShowStylePicker] = useState(false);
 
   /* Sync preset index & slider value when store width changes externally. */
   useEffect(() => {
@@ -69,19 +95,30 @@ export default function FloatingToolkit() {
     setActivePreset(SIZE_PRESETS.indexOf(penWidth) >= 0 ? SIZE_PRESETS.indexOf(penWidth) : 1);
   }, [penWidth]);
 
-  /* Auto-hide the fine-tune slider after SLIDER_HIDE_MS unless user is adjusting. */
+  /* Auto-hide popups after POPUP_HIDE_MS unless user is actively adjusting. */
   useEffect(() => {
-    if (!showSlider || isAdjusting) return;
-    const t = setTimeout(() => setShowSlider(false), SLIDER_HIDE_MS);
+    if (!showSizeSlider || isAdjusting) return;
+    const t = setTimeout(() => setShowSizeSlider(false), POPUP_HIDE_MS);
     return () => clearTimeout(t);
-  }, [showSlider, isAdjusting]);
+  }, [showSizeSlider, isAdjusting]);
+
+  useEffect(() => {
+    if (!showStylePicker) return;
+    const t = setTimeout(() => setShowStylePicker(false), POPUP_HIDE_MS + 500);
+    return () => clearTimeout(t);
+  }, [showStylePicker]);
 
   const handlePreset = (size: number, index: number) => {
     setActivePreset(index);
     setPen(penColor, size);
     setSliderValue(size);
-    setShowSlider(true);
+    setShowSizeSlider(true);
     setIsAdjusting(false);
+  };
+
+  const handleStyle = (id: StrokeStyleId) => {
+    setStrokeStyle(id);
+    setShowStylePicker(true);
   };
 
   /* ---------- drag state ---------- */
@@ -175,7 +212,6 @@ export default function FloatingToolkit() {
         screenY: client.clientY,
       };
       dragReadyRef.current = false;
-      /* Long-press before the toolkit becomes movable. */
       longPressTimerRef.current = setTimeout(() => {
         dragReadyRef.current = true;
         setIsDragging(true);
@@ -332,8 +368,8 @@ export default function FloatingToolkit() {
       onClick={() => setPen(c, penWidth)}
       title={c}
       style={{
-        width: isHorizontal ? 22 : 22,
-        height: isHorizontal ? 22 : 22,
+        width: 22,
+        height: 22,
         borderRadius: 50,
         background: c,
         border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
@@ -345,35 +381,44 @@ export default function FloatingToolkit() {
     </button>
   );
 
-  const presetBtn = (size: number, index: number) => {
+  const sizeCircle = (size: number, index: number) => {
     const active = activePreset === index;
+    /* Visual-only size: diameter grows with the preset value. No numbers shown. */
+    const diameter = size;
     return (
       <button
         key={index}
         onMouseDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
         onClick={() => handlePreset(size, index)}
-        title={`Size ${size}`}
         style={{
-          width: isHorizontal ? 22 : 22,
-          height: isHorizontal ? 22 : 22,
+          width: diameter,
+          height: diameter,
           borderRadius: 50,
-          background: 'rgba(255,255,255,0.1)',
+          background: 'rgba(255,255,255,0.08)',
           border: active ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-          color: active ? 'var(--border-focus)' : 'var(--text-muted)',
-          fontSize: 10,
-          fontWeight: 700,
           cursor: 'pointer',
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
         }}
-      >
-        {size}
-      </button>
+      />
     );
   };
+
+  /* Vertical divider between sections. */
+  const divider = () => (
+    <div
+      style={{
+        width: 1,
+        height: 24,
+        background: 'rgba(255,255,255,0.2)',
+        flexShrink: 0,
+        margin: isHorizontal ? '0 4px' : '4px 0',
+      }}
+    />
+  );
 
   const style: React.CSSProperties = {
     position: 'fixed',
@@ -461,14 +506,38 @@ export default function FloatingToolkit() {
         </button>
       </div>
 
-      {/* ROW 2 — colors + 3 size presets (scrollable) */}
+      {/* ROW 2 — colors | 3 size circles (visual) | ~ stroke style */}
       <div style={rowStyle}>
-        {PALETTE.map(colorBtn)}
-        {SIZE_PRESETS.map(presetBtn)}
+        {COLORS.map(colorBtn)}
+        {divider()}
+        {SIZE_PRESETS.map(sizeCircle)}
+        {divider()}
+        <button
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={() => setShowStylePicker(true)}
+          title="Stroke style"
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 16,
+            border: strokeStyle === 'uniform' ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+            background: strokeStyle === 'uniform' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
+            color: strokeStyle === 'uniform' ? 'var(--border-focus)' : 'var(--text-muted)',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          ~
+        </button>
       </div>
 
-      {/* Fine-tune slider popup — appears below row 2, auto-hides after 1.5s */}
-      {showSlider && (
+      {/* Size slider popup — line growing left (smallest) to right (biggest) */}
+      {showSizeSlider && (
         <div
           style={{
             position: 'absolute',
@@ -480,17 +549,77 @@ export default function FloatingToolkit() {
             backdropFilter: 'blur(8px)',
             WebkitBackdropFilter: 'blur(8px)',
             border: '1px solid rgba(90, 74, 106, 0.35)',
-            borderRadius: 8,
-            padding: '6px 8px',
-            minWidth: isHorizontal ? '140px' : undefined,
-            minHeight: isHorizontal ? undefined : '140px',
+            borderRadius: 10,
+            padding: '8px 10px',
+            minWidth: isHorizontal ? '160px' : undefined,
+            minHeight: isHorizontal ? undefined : '160px',
             boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
             zIndex: 51,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
-            <span>Size</span>
-            <span>{Math.round(sliderValue)}</span>
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6, textAlign: 'center' }}>
+            Size
+          </div>
+          <div
+            style={{
+              position: 'relative',
+              height: 24,
+              width: '100%',
+              marginBottom: 8,
+            }}
+          >
+            {/* Track line growing from left (small) to right (big) */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '50%',
+                left: 0,
+                right: 0,
+                height: 4,
+                borderRadius: 2,
+                background: 'linear-gradient(to right, rgba(255,255,255,0.15), rgba(255,255,255,0.45))',
+                transform: 'translateY(-50%)',
+                overflow: 'hidden',
+              }}
+            >
+              {/* Filled portion grows with size (1-12 mapped to 0-100%) */}
+              <div
+                style={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  height: '100%',
+                  width: `${Math.max(0, (sliderValue - 1) / 11) * 100}%`,
+                  background: 'var(--border-focus)',
+                  borderRadius: 2,
+                }}
+              />
+            </div>
+            {/* Size bubble (draggable handle) */}
+            <div
+              style={{
+                position: 'absolute',
+                top: '50%',
+                left: `${Math.max(0, (sliderValue - 1) / 11) * 100}%`,
+                transform: 'translate(-50%, -50%)',
+                width: 22,
+                height: 22,
+                borderRadius: 50,
+                background: '#fff',
+                border: '2px solid var(--border-focus)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 10,
+                fontWeight: 700,
+                color: '#000',
+                boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
+                cursor: 'pointer',
+                userSelect: 'none',
+              }}
+            >
+              {Math.round(sliderValue)}
+            </div>
           </div>
           <input
             type="range"
@@ -512,8 +641,68 @@ export default function FloatingToolkit() {
               width: '100%',
               accentColor: 'var(--border-focus)',
               cursor: 'pointer',
+              opacity: 0,
+              zIndex: 2,
             }}
           />
+        </div>
+      )}
+
+      {/* Stroke style picker popup */}
+      {showStylePicker && (
+        <div
+          style={{
+            position: 'absolute',
+            top: isHorizontal ? 'calc(100% + 6px)' : '100%',
+            left: isHorizontal ? 0 : 'calc(100% + 6px)',
+            right: isHorizontal ? 0 : undefined,
+            bottom: isHorizontal ? undefined : 0,
+            background: 'rgba(20, 18, 24, 0.9)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            border: '1px solid rgba(90, 74, 106, 0.35)',
+            borderRadius: 10,
+            padding: '8px 10px',
+            minWidth: isHorizontal ? '140px' : undefined,
+            minHeight: isHorizontal ? undefined : '140px',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
+            zIndex: 51,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
+            Stroke style
+          </div>
+          {STROKE_STYLES.map((s) => {
+            const active = strokeStyle === s.id;
+            return (
+              <button
+                key={s.id}
+                onMouseDown={(e) => e.stopPropagation()}
+                onTouchStart={(e) => e.stopPropagation()}
+                onClick={() => handleStyle(s.id as StrokeStyleId)}
+                title={s.id}
+                style={{
+                  width: isHorizontal ? 120 : 44,
+                  height: isHorizontal ? 44 : 120,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: 16,
+                  border: active ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+                  background: active ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
+                  color: active ? 'var(--border-focus)' : 'var(--text-muted)',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                {s.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
