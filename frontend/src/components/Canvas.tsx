@@ -456,7 +456,7 @@ export default function Canvas() {
           width: 30,
           height: 30,
           borderRadius: 6,
-          background: 'rgba(255,255,255,0.04)',
+          background: 'transparent',
           border: 'none',
           color: 'var(--text-muted)',
           cursor: 'pointer',
@@ -464,7 +464,6 @@ export default function Canvas() {
           alignItems: 'center',
           justifyContent: 'center',
           fontSize: 14,
-          opacity: 0.5,
         }}
         title="Back"
       >

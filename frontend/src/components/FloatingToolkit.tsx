@@ -46,7 +46,6 @@ export default function FloatingToolkit() {
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
   const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
-  const clearStrokes = useAppStore((s) => s.clearStrokes);
 
   /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
@@ -390,28 +389,6 @@ export default function FloatingToolkit() {
         </div>
       )}
 
-      {/* Clear (always visible) */}
-      <button
-        onClick={clearStrokes}
-        title="Clear"
-        style={{
-          marginTop: isHorizontal ? 6 : 0,
-          marginLeft: !isHorizontal ? 6 : 0,
-          width: 28,
-          height: 28,
-          borderRadius: 6,
-          border: '1px solid #FF4500',
-          background: 'transparent',
-          color: '#FF4500',
-          cursor: 'pointer',
-          fontSize: 14,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        ✕
-      </button>
     </div>
   );
 }
