@@ -286,7 +286,4 @@ ipcMain.handle('window:maximize', () => {
 ipcMain.handle('window:close', () => {
   if (mainWindow) mainWindow.close();
 });
-  } catch (e) {
-    console.log('[bitpad] cloud sync skipped:', (e as Error).message);
-  }
 }
