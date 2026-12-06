@@ -9,15 +9,15 @@ import React from 'react';
 /* ---------- TitleBar ---------- */
 
 const titleBarStyle: React.CSSProperties = {
-  height: 36,
+  height: 40,
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
-  padding: '0 12px',
-  background: 'rgba(18, 18, 20, 0.95)',
-  backdropFilter: 'blur(16px) saturate(180%)',
-  WebkitBackdropFilter: 'blur(16px) saturate(180%)',
-  borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
+  padding: '0 14px',
+  background: 'rgba(18, 18, 20, 0.55)',
+  backdropFilter: 'blur(24px) saturate(200%)',
+  WebkitBackdropFilter: 'blur(24px) saturate(200%)',
+  borderBottom: '1px solid rgba(255, 255, 255, 0.18)',
   userSelect: 'none',
 };
 

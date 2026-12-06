@@ -395,8 +395,11 @@ export default function Canvas() {
     draw();
   }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory, maybeAddPage]);
 
+  const undo = useAppStore((s) => s.undo);
+  const redo = useAppStore((s) => s.redo);
+
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0, position: 'relative' }}>
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
       {/* Top-left: subtle back button (invisible chrome) */}
       <button
         onClick={() => useAppStore.getState().setActiveNote(null)}
@@ -421,6 +424,118 @@ export default function Canvas() {
       >
         ←
       </button>
+
+      {/* Top-right: glass action bar (undo / redo / share / more / AI) */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          zIndex: 60,
+          display: 'flex',
+          gap: 6,
+          background: 'rgba(18, 18, 20, 0.6)',
+          backdropFilter: 'blur(12px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: 10,
+          padding: '4px 6px',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
+        }}
+      >
+        <button
+          onClick={undo}
+          title="Undo"
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+          }}
+        >
+          ↩
+        </button>
+        <button
+          onClick={redo}
+          title="Redo"
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+          }}
+        >
+          ↪
+        </button>
+        <button
+          title="Share"
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+          }}
+        >
+          ⤢
+        </button>
+        <button
+          title="More"
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+          }}
+        >
+          ⋯
+        </button>
+        <button
+          title="AI tools"
+          style={{
+            width: 30,
+            height: 30,
+            borderRadius: 8,
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--border-focus)',
+            cursor: 'pointer',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+          }}
+        >
+          ✨
+        </button>
+      </div>
 
 
       {/* Floating toolkit — docks to fixed edges only (viewport-fixed, outside scroll) */}
