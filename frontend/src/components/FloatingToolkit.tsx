@@ -54,8 +54,9 @@ const COLORS: string[] = [
   '#FF1493',  // deep pink
 ];
 
-/* 3 visual size presets — small dot / medium circle / large circle (no numbers). */
-const SIZE_PRESETS = [3, 6, 9];
+/* 3 visual size presets — small dot / medium circle / large circle (no numbers).
+ * Diameters match Notability: clearly visible but not huge. */
+const SIZE_PRESETS = [6, 10, 14];
 
 type StrokeStyleId = 'uniform' | 'pressure' | 'dashed' | 'dotted';
 const STROKE_STYLES: { id: StrokeStyleId; label: string }[] = [
@@ -82,17 +83,15 @@ export default function FloatingToolkit() {
   const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
 
   /* ---------- popups ---------- */
-  const [activePreset, setActivePreset] = useState(1); // index of active size preset
   const [showSizeSlider, setShowSizeSlider] = useState(false);
   const [sliderValue, setSliderValue] = useState(penWidth);
   const [isAdjusting, setIsAdjusting] = useState(false);
 
   const [showStylePicker, setShowStylePicker] = useState(false);
 
-  /* Sync preset index & slider value when store width changes externally. */
+  /* Sync slider value when store width changes externally. */
   useEffect(() => {
     setSliderValue(penWidth);
-    setActivePreset(SIZE_PRESETS.indexOf(penWidth) >= 0 ? SIZE_PRESETS.indexOf(penWidth) : 1);
   }, [penWidth]);
 
   /* Auto-hide popups after POPUP_HIDE_MS unless user is actively adjusting. */
@@ -108,8 +107,7 @@ export default function FloatingToolkit() {
     return () => clearTimeout(t);
   }, [showStylePicker]);
 
-  const handlePreset = (size: number, index: number) => {
-    setActivePreset(index);
+  const handlePreset = (size: number) => {
     setPen(penColor, size);
     setSliderValue(size);
     setShowSizeSlider(true);
@@ -382,21 +380,22 @@ export default function FloatingToolkit() {
   );
 
   const sizeCircle = (size: number, index: number) => {
-    const active = activePreset === index;
-    /* Visual-only size: diameter grows with the preset value. No numbers shown. */
+    /* Visual-only size circle: diameter grows with the preset value.
+     * No numbers, no selection ring — matches Notability. */
     const diameter = size;
     return (
       <button
         key={index}
         onMouseDown={(e) => e.stopPropagation()}
         onTouchStart={(e) => e.stopPropagation()}
-        onClick={() => handlePreset(size, index)}
+        onClick={() => handlePreset(size)}
         style={{
           width: diameter,
           height: diameter,
           borderRadius: 50,
-          background: 'rgba(255,255,255,0.08)',
-          border: active ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+          background: '#fff',
+          border: '1px solid rgba(0,0,0,0.25)',
+          boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
           cursor: 'pointer',
           flexShrink: 0,
           display: 'flex',
@@ -568,34 +567,37 @@ export default function FloatingToolkit() {
               marginBottom: 8,
             }}
           >
-            {/* Track line growing from left (small) to right (big) */}
+            {/* Notability-style segmented size bar — colored left, gray right */}
             <div
               style={{
-                position: 'absolute',
-                top: '50%',
-                left: 0,
-                right: 0,
+                display: 'flex',
                 height: 4,
                 borderRadius: 2,
-                background: 'linear-gradient(to right, rgba(255,255,255,0.15), rgba(255,255,255,0.45))',
-                transform: 'translateY(-50%)',
                 overflow: 'hidden',
+                background: 'rgba(255,255,255,0.12)',
               }}
             >
-              {/* Filled portion grows with size (1-12 mapped to 0-100%) */}
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: 0,
-                  height: '100%',
-                  width: `${Math.max(0, (sliderValue - 1) / 11) * 100}%`,
-                  background: 'var(--border-focus)',
-                  borderRadius: 2,
-                }}
-              />
+              {Array.from({ length: 12 }).map((_, i) => {
+                const filled = i < Math.floor(sliderValue);
+                const partial = i === Math.floor(sliderValue) && sliderValue % 1 !== 0;
+                return (
+                  <div
+                    key={i}
+                    style={{
+                      flex: 1,
+                      height: '100%',
+                      background: filled
+                        ? partial
+                          ? 'rgba(255,255,255,0.5)'
+                          : 'var(--border-focus)'
+                        : 'rgba(255,255,255,0.12)',
+                      borderRight: '1px solid rgba(0,0,0,0.1)',
+                    }}
+                  />
+                );
+              })}
             </div>
-            {/* Size bubble (draggable handle) */}
+            {/* Size bubble (handle) */}
             <div
               style={{
                 position: 'absolute',
