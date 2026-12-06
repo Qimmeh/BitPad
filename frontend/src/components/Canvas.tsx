@@ -180,7 +180,7 @@ export default function Canvas() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
-    ctx.fillStyle = '#000000';
+    ctx.fillStyle = '#1f232b';   /* canvas background around pages — dark navy, matches image_ixcbd9xv */
     ctx.fillRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
     ctx.save();
