@@ -42,6 +42,17 @@ interface AppState {
   replaceStroke: (id: string, stroke: Stroke) => void;
   removeStroke: (id: string) => void;
   clearStrokes: () => void;
+
+  /* History (undo/redo) — snapshots of the active note's strokes.
+   * Pushed on stroke completion / erase / clear / remove, not mid-draw,
+   * so one undo = one whole stroke, not one pointer sample. */
+  history: Stroke[][];
+  historyIndex: number;
+  maxHistory: number;
+  pushHistory: (strokes: Stroke[]) => void;
+  undo: () => void;
+  redo: () => void;
+
   setPen: (color: string, width: number) => void;
   setTool: (tool: 'pen' | 'highlighter' | 'eraser' | 'lasso') => void;
   setSelectedStrokeIds: (ids: string[]) => void;
@@ -67,6 +78,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   isErasing: false,
   palette: DEFAULT_PALETTE,
   selectedStrokeIds: [],
+
+  /* History (undo/redo) */
+  maxHistory: 50,
+  history: [[]],
+  historyIndex: 0,
 
   setNotes: (notes) => set({ notes }),
 
@@ -252,6 +268,8 @@ export const useAppStore = create<AppState>((set, get) => ({
           : n
       ),
     }));
+    const strokes = get().notes.find((n) => n.id === noteId)?.strokes ?? [];
+    void get().pushHistory(strokes);
   },
 
   clearStrokes: () => {
@@ -262,6 +280,53 @@ export const useAppStore = create<AppState>((set, get) => ({
         n.id === id ? { ...n, strokes: [], updatedAt: Date.now() } : n
       ),
     }));
+    void get().pushHistory([]);
+  },
+
+  pushHistory: (strokes) => {
+    set((state) => {
+      const next = state.history.slice(0, state.historyIndex + 1);
+      next.push(strokes);
+      if (next.length > state.maxHistory) next.shift();
+      return {
+        history: next,
+        historyIndex: next.length - 1,
+      };
+    });
+  },
+
+  undo: () => {
+    const id = useAppStore.getState().activeNoteId;
+    if (!id) return;
+    set((state) => {
+      if (state.historyIndex <= 0) return state;
+      const nextIndex = state.historyIndex - 1;
+      return {
+        historyIndex: nextIndex,
+        notes: state.notes.map((n) =>
+          n.id === id
+            ? { ...n, strokes: state.history[nextIndex], updatedAt: Date.now() }
+            : n
+        ),
+      };
+    });
+  },
+
+  redo: () => {
+    const id = useAppStore.getState().activeNoteId;
+    if (!id) return;
+    set((state) => {
+      if (state.historyIndex >= state.history.length - 1) return state;
+      const nextIndex = state.historyIndex + 1;
+      return {
+        historyIndex: nextIndex,
+        notes: state.notes.map((n) =>
+          n.id === id
+            ? { ...n, strokes: state.history[nextIndex], updatedAt: Date.now() }
+            : n
+        ),
+      };
+    });
   },
 
   setPen: (color, width) => set({ penColor: color, penWidth: width, isErasing: false }),

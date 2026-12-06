@@ -8,28 +8,12 @@ import { useAppStore } from '@/store/useAppStore';
 import type { Stroke } from '@/types';
 import { A4 } from '@/types';
 import { createStroke, strokeBounds } from '@/lib/strokes';
+import FloatingToolkit from '@/components/FloatingToolkit';
 
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
 const PADDING = 28;
-const PEN_WIDTHS = [2, 4, 6, 8];
 const HIGHLIGHTER_WIDTH = 18;
-
-const INK_PALETTE = [
-  '#111827', '#374151', '#6b7280', '#7f1d1d',
-  '#b91c1c', '#c2410c', '#b45309', '#a16207',
-  '#166534', '#047857', '#0f766e', '#1d4ed8',
-  '#4338ca', '#6d28d9', '#a21caf', '#be185d',
-];
-
-type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso';
-
-const TOOL_ICONS: { id: Tool; icon: string; label: string }[] = [
-  { id: 'pen', icon: '🖊️', label: 'Pen' },
-  { id: 'highlighter', icon: '🖍️', label: 'Highlighter' },
-  { id: 'eraser', icon: '🧽', label: 'Eraser' },
-  { id: 'lasso', icon: '🔗', label: 'Lasso' },
-];
 
 type PagePoint = { x: number; y: number };
 
@@ -48,11 +32,10 @@ export default function Canvas() {
   const penWidth = useAppStore((s) => s.penWidth);
   const activeNoteId = useAppStore((s) => s.activeNoteId);
   const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
+  const pushHistory = useAppStore((s) => s.pushHistory);
   const noteTitle = useAppStore(
     (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
   );
-  const setTool = useAppStore((s) => s.setTool);
-  const setPen = useAppStore((s) => s.setPen);
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
 
   const activeStrokes = useCallback((): Stroke[] => {
@@ -265,8 +248,9 @@ export default function Canvas() {
       state.setStrokes(next);
       state.setSelectedStrokeIds([]);
       draw();
+      void pushHistory(next);
     }
-  }, [activeStrokes, draw]);
+  }, [activeStrokes, draw, pushHistory]);
 
   const moveStroke = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -318,8 +302,11 @@ export default function Canvas() {
     }
     lassoRef.current = [];
     activeStrokeRef.current = null;
+    if (tool !== 'lasso') {
+      void pushHistory(activeStrokes());
+    }
     draw();
-  }, [activeStrokes, draw, setSelectedStrokeIds, tool]);
+  }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory]);
 
   /* ---------- page actions ---------- */
 
@@ -338,11 +325,8 @@ export default function Canvas() {
     a.click();
   }, [activeStrokes, noteTitle]);
 
-  const penWidthOptions = tool === 'highlighter' ? [HIGHLIGHTER_WIDTH] : PEN_WIDTHS;
-
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0 }}>
-      {/* Top toolbar: back (left), tools + colours (center), sidebar actions (right) */}
       <header
         style={{
           height: 60,
@@ -355,7 +339,7 @@ export default function Canvas() {
           background: 'var(--surface)',
         }}
       >
-        {/* Back arrow */ }
+        {/* Back arrow */}
         <button
           className="btn"
           style={{ width: 34, height: 34, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, padding: 0, background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
@@ -364,130 +348,14 @@ export default function Canvas() {
           ←
         </button>
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-          {/* Tool row */ }
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-            {TOOL_ICONS.map((t) => (
-              <button
-                key={t.id}
-                onClick={() => setTool(t.id)}
-                title={t.label}
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 8,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 15,
-                  border: `1px solid ${tool === t.id ? 'var(--border-focus)' : 'var(--border)'}`,
-                  background: tool === t.id ? 'var(--surface-lift)' : 'transparent',
-                  color: 'var(--text)',
-                  cursor: 'pointer',
-                }}
-              >
-                {t.icon}
-              </button>
-            ))}
-            <div style={{ width: 1, height: 30, background: 'var(--border)' }} />
-            <button
-              className="btn"
-              onClick={() => setPen(penColor, penWidth)}
-              style={{ width: 30, height: 30, borderRadius: 6, background: penColor, border: '1px solid #000', cursor: 'pointer' }}
-            />
-            <button
-              className="btn"
-              onClick={() => {
-                const opts = penWidthOptions;
-                const idx = opts.indexOf(penWidth);
-                const next = opts[(idx + 1) % opts.length];
-                setPen(penColor, next);
-              }}
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 6,
-                border: '1px solid var(--border)',
-                background: 'var(--surface-lift)',
-                color: 'var(--text)',
-                cursor: 'pointer',
-                fontSize: 11,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {penWidth}
-            </button>
-          </div>
-
-          {/* Colour dots */ }
-          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
-            {INK_PALETTE.map((c) => (
-              <button
-                key={c}
-                onClick={() => setPen(c, penWidth)}
-                title={c}
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 50,
-                  background: c,
-                  border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {penColor === c ? '✓' : null}
-              </button>
-            ))}
-          </div>
+        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color: 'var(--text-muted)', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {noteTitle || 'Untitled'}
         </div>
 
         <div style={{ flex: 1 }} />
 
-        {/* Right sidebar actions */ }
+        {/* Right sidebar actions: export + more */}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            className="btn"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              fontSize: 16,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Undo"
-          >
-            ↩
-          </button>
-          <button
-            className="btn"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              fontSize: 16,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Redo"
-          >
-            ↪
-          </button>
           <button
             className="btn"
             onClick={exportPng}
@@ -549,7 +417,10 @@ export default function Canvas() {
         </div>
       </header>
 
-      {/* Page viewport */ }
+      {/* Floating toolkit — docks to edges, draggable like the Windows taskbar */}
+      <FloatingToolkit />
+
+      {/* Page viewport */}
       <div
         ref={boxRef}
         style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
