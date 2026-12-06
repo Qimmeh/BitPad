@@ -400,7 +400,7 @@ export default function Canvas() {
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
-      {/* Top-left: subtle back button (invisible chrome) */}
+      {/* Top-left: glass back button (invisible chrome) */}
       <button
         onClick={() => useAppStore.getState().setActiveNote(null)}
         style={{
@@ -408,17 +408,20 @@ export default function Canvas() {
           top: 10,
           left: 10,
           zIndex: 60,
-          width: 30,
-          height: 30,
-          borderRadius: 6,
-          background: 'transparent',
-          border: 'none',
+          width: 34,
+          height: 34,
+          borderRadius: 10,
+          background: 'rgba(18, 18, 20, 0.6)',
+          backdropFilter: 'blur(12px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
           color: 'var(--text-muted)',
           cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
           fontSize: 14,
+          boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
         }}
         title="Back"
       >
@@ -552,7 +555,7 @@ export default function Canvas() {
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          paddingTop: 28,
+          paddingTop: 0,
         }}
       >
         <canvas
