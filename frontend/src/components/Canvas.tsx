@@ -1,7 +1,7 @@
 /* frontend/src/components/Canvas.tsx — Focused A4 note view (Notability-style).
  *
- * No sidebars. Top bar: back arrow (left), tool + colour + width (center),
- * undo/redo/share (right). A4 page centred below.
+ * Layout matches the reference: single centered top toolbar, colour dots below,
+ * right sidebar with undo/redo/share/more/layers, page-size badge bottom right.
  */
 import { useCallback, useEffect, useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
@@ -15,13 +15,20 @@ const PADDING = 28;
 const PEN_WIDTHS = [2, 4, 6, 8];
 const HIGHLIGHTER_WIDTH = 18;
 
+const INK_PALETTE = [
+  '#111827', '#374151', '#6b7280', '#7f1d1d',
+  '#b91c1c', '#c2410c', '#b45309', '#a16207',
+  '#166534', '#047857', '#0f766e', '#1d4ed8',
+  '#4338ca', '#6d28d9', '#a21caf', '#be185d',
+];
+
 type Tool = 'pen' | 'highlighter' | 'eraser' | 'lasso';
 
-const TOOLS: { id: Tool; label: string; icon: string }[] = [
-  { id: 'pen', label: 'Pen', icon: '🖊️' },
-  { id: 'highlighter', label: 'Highlighter', icon: '🖍️' },
-  { id: 'eraser', label: 'Eraser', icon: '🧽' },
-  { id: 'lasso', label: 'Lasso', icon: '🔗' },
+const TOOL_ICONS: { id: Tool; icon: string; label: string }[] = [
+  { id: 'pen', icon: '🖊️', label: 'Pen' },
+  { id: 'highlighter', icon: '🖍️', label: 'Highlighter' },
+  { id: 'eraser', icon: '🧽', label: 'Eraser' },
+  { id: 'lasso', icon: '🔗', label: 'Lasso' },
 ];
 
 type PagePoint = { x: number; y: number };
@@ -44,7 +51,6 @@ export default function Canvas() {
   const noteTitle = useAppStore(
     (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
   );
-  const updateNote = useAppStore((s) => s.updateNote);
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
@@ -117,7 +123,7 @@ export default function Canvas() {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
-    ctx.fillStyle = '#1a1a20';
+    ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, sizeRef.current.w, sizeRef.current.h);
 
     ctx.save();
@@ -317,15 +323,6 @@ export default function Canvas() {
 
   /* ---------- page actions ---------- */
 
-  const clearPage = useCallback(() => {
-    const state = useAppStore.getState();
-    if (!state.activeNoteId) return;
-    if (!window.confirm('Clear this page? This removes every stroke on the note.')) return;
-    state.clearStrokes();
-    state.setSelectedStrokeIds([]);
-    draw();
-  }, [draw]);
-
   const exportPng = useCallback(() => {
     const out = document.createElement('canvas');
     out.width = PAGE_W;
@@ -345,69 +342,44 @@ export default function Canvas() {
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0 }}>
-      {/* Top bar: back (left), tools (center), undo/redo/share (right) */}
+      {/* Top toolbar: back (left), tools + colours (center), sidebar actions (right) */}
       <header
         style={{
-          height: 56,
+          height: 60,
           flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
-          gap: 8,
+          gap: 10,
           padding: '0 20px',
           borderBottom: '1px solid var(--border)',
           background: 'var(--surface)',
         }}
       >
-        {/* Back */ }
+        {/* Back arrow */ }
         <button
           className="btn"
-          style={{ width: 36, height: 36, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, padding: 0 }}
+          style={{ width: 34, height: 34, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, padding: 0, background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
           title="Back"
         >
           ←
         </button>
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
-          {/* Note title */ }
-          <input
-            value={noteTitle}
-            placeholder="Untitled Note"
-            onChange={(e) => {
-              if (!activeNoteId) return;
-              updateNote(activeNoteId, { title: e.target.value });
-            }}
-            style={{
-              background: 'transparent',
-              border: '1px solid transparent',
-              borderRadius: 6,
-              color: 'var(--text)',
-              fontSize: 15,
-              fontWeight: 700,
-              padding: '4px 8px',
-              minWidth: 120,
-              maxWidth: 260,
-              fontFamily: 'var(--font-ui)',
-              textAlign: 'center',
-            }}
-            onFocus={(e) => (e.currentTarget.style.borderColor = 'var(--border)')}
-            onBlur={(e) => (e.currentTarget.style.borderColor = 'transparent')}
-          />
-
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
           {/* Tool row */ }
-          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-            {TOOLS.map((t) => (
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {TOOL_ICONS.map((t) => (
               <button
                 key={t.id}
                 onClick={() => setTool(t.id)}
                 title={t.label}
                 style={{
-                  width: 34,
-                  height: 34,
+                  width: 36,
+                  height: 36,
                   borderRadius: 8,
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: 16,
+                  fontSize: 15,
                   border: `1px solid ${tool === t.id ? 'var(--border-focus)' : 'var(--border)'}`,
                   background: tool === t.id ? 'var(--surface-lift)' : 'transparent',
                   color: 'var(--text)',
@@ -417,7 +389,7 @@ export default function Canvas() {
                 {t.icon}
               </button>
             ))}
-            <div style={{ width: 1, height: 24, background: 'var(--border)' }} />
+            <div style={{ width: 1, height: 30, background: 'var(--border)' }} />
             <button
               className="btn"
               onClick={() => setPen(penColor, penWidth)}
@@ -448,11 +420,35 @@ export default function Canvas() {
               {penWidth}
             </button>
           </div>
+
+          {/* Colour dots */ }
+          <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
+            {INK_PALETTE.map((c) => (
+              <button
+                key={c}
+                onClick={() => setPen(c, penWidth)}
+                title={c}
+                style={{
+                  width: 24,
+                  height: 24,
+                  borderRadius: 50,
+                  background: c,
+                  border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {penColor === c ? '✓' : null}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div style={{ flex: 1 }} />
 
-        {/* Right: undo/redo/share */ }
+        {/* Right sidebar actions */ }
         <div style={{ display: 'flex', gap: 6 }}>
           <button
             className="btn"
@@ -508,7 +504,7 @@ export default function Canvas() {
               alignItems: 'center',
               justifyContent: 'center',
             }}
-            title="Export PNG"
+            title="Share/Export"
           >
             ⬇
           </button>
@@ -530,6 +526,25 @@ export default function Canvas() {
             title="More"
           >
             ⋮
+          </button>
+          <button
+            className="btn"
+            style={{
+              width: 36,
+              height: 36,
+              borderRadius: 8,
+              border: '1px solid var(--border)',
+              background: 'transparent',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              fontSize: 14,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            title="Layers"
+          >
+            ☰
           </button>
         </div>
       </header>
@@ -554,37 +569,12 @@ export default function Canvas() {
         />
       </div>
 
-      {/* Status bar */ }
-      <footer
-        style={{
-          height: 34,
-          flexShrink: 0,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 10,
-          padding: '0 20px',
-          borderTop: '1px solid var(--border)',
-          background: 'var(--surface)',
-          fontSize: 11,
-          color: 'var(--text-muted)',
-        }}
-      >
-        <span>A4 · 210 × 297 mm</span>
-        <span style={{ color: 'var(--border)' }}>|</span>
-        <span>{activeStrokes().length} strokes</span>
-        {selectedStrokeIds.length > 0 && (
-          <>
-            <span style={{ color: 'var(--border)' }}>|</span>
-            <span style={{ color: 'var(--border-focus)' }}>
-              {selectedStrokeIds.length} selected
-            </span>
-          </>
-        )}
-        <div style={{ flex: 1 }} />
-        <button className="btn" onClick={clearPage} style={{ padding: '4px 10px', fontSize: 11 }}>
-          Clear page
-        </button>
-      </footer>
+      {/* Bottom-right page size badge */ }
+      <div style={{ position: 'absolute', right: 18, bottom: 18, zIndex: 20 }}>
+        <div style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)', color: '#fff', fontSize: 11, fontFamily: 'var(--font-ui)', fontWeight: 600 }}>
+          A4 · 210 × 297 mm
+        </div>
+      </div>
     </div>
   );
 }
