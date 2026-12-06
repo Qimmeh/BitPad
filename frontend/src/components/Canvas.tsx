@@ -189,7 +189,7 @@ export default function Canvas() {
     ctx.shadowColor = 'rgba(0,0,0,0.55)';
     ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 10;
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#000000';   /* dark-mode paper — black */
 
     /* Draw each page band. */
     for (let i = 0; i < pageCount; i++) {
@@ -203,16 +203,16 @@ export default function Canvas() {
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
 
-    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    ctx.strokeStyle = 'rgba(255,255,255,0.08)';   /* subtle white page border on black paper */
     ctx.lineWidth = 1 / scale;
     for (let i = 0; i < pageCount; i++) {
       const pageY = i * (PAGE_H + PAGE_GAP);
       ctx.strokeRect(0, pageY, PAGE_W, PAGE_H);
-      ctx.strokeStyle = 'rgba(168,85,247,0.18)';
+      ctx.strokeStyle = 'rgba(168,85,247,0.12)';   /* subtle violet inner margin */
       ctx.setLineDash([6 / scale, 6 / scale]);
       ctx.strokeRect(40, pageY + 40, PAGE_W - 80, PAGE_H - 80);
       ctx.setLineDash([]);
-      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
     }
 
     for (const s of activeStrokes()) {
