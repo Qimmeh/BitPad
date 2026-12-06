@@ -4,9 +4,12 @@
  * Layer 2 (slides out below): customize the chosen tool — colour dots, width
  * slider, stroke-style selector.
  *
- * Docking: the toolkit only ever sits at a fixed edge (top / right / bottom /
- * left). Dragging it to the middle of the screen makes it bounce back to its
- * origin dock instead of floating freely.
+ * Docking behavior (matches Notability):
+ *   • Long-press the drag handle for ~1s to pick the toolkit up.
+ *   • While dragging, 4 slot indicators appear (top / right / bottom / left)
+ *     showing where the toolkit can dock.
+ *   • Release to snap to the nearest edge slot; dragging in the middle of the
+ *     screen bounces back to the origin dock.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
@@ -28,8 +31,9 @@ const TOOLS: ToolItem[] = [
 ];
 
 const TOOLBAR_W = 44;   // width of layer 1 strip (vertical dock)
-const DOCK_THRESHOLD = 45; // px from an edge to snap-dock
+const DOCK_THRESHOLD = 70; // px from an edge to snap-dock
 const BOUNCE_MS = 220;   // bounce-back animation duration
+const LONG_PRESS_MS = 900; // hold time before the toolkit becomes movable
 
 const STROKE_STYLES: { id: 'uniform' | 'pressure' | 'dashed' | 'dotted'; label: string }[] = [
   { id: 'uniform', label: '—' },
@@ -49,16 +53,18 @@ export default function FloatingToolkit() {
 
   /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
-  /* `pos` is the on-screen location while dragging / floating. */
   const [pos, setPos] = useState({ x: 0, y: 0 });
-  /* `origin` is the last good docked position (where we bounce back to). */
   const [origin, setOrigin] = useState({ x: 0, y: 0, dock: 'top' as Dock });
   const [isDragging, setIsDragging] = useState(false);
+  /* Which edge slot is currently highlighted while hovering during drag. */
+  const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
 
   const dragStartRef = useRef({ x: 0, y: 0, screenX: 0, screenY: 0 });
   const dockRef = useRef<HTMLDivElement>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dragReadyRef = useRef(false);
 
-  /* Docked position for a given dock side, measured from the element box. */
+  /* Docked position for a given dock side. */
   const dockedPosition = useCallback((): { x: number; y: number } => {
     if (!dockRef.current) return { x: 0, y: 0 };
     const { innerWidth: W, innerHeight: H } = window;
@@ -79,7 +85,23 @@ export default function FloatingToolkit() {
     }
   }, [dock]);
 
-  /* Decide which edge (if any) a release position is closest to. */
+  /* Slot positions used to render the 4 indicators while dragging. */
+  const slotPositions = useCallback((): { dock: Dock; x: number; y: number }[] => {
+    if (!dockRef.current) return [];
+    const { innerWidth: W, innerHeight: H } = window;
+    const el = dockRef.current;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const pad = 12;
+    return [
+      { dock: 'top', x: (W - w) / 2, y: pad },
+      { dock: 'bottom', x: (W - w) / 2, y: H - h - pad },
+      { dock: 'left', x: pad, y: (H - h) / 2 },
+      { dock: 'right', x: W - w - pad, y: (H - h) / 2 },
+    ];
+  }, []);
+
+  /* Nearest edge slot given a screen position. */
   const nearestEdge = useCallback(
     (x: number, y: number, w: number, h: number): { dock: Dock; dist: number } | null => {
       const { innerWidth: W, innerHeight: H } = window;
@@ -103,6 +125,14 @@ export default function FloatingToolkit() {
 
   /* ---------- drag handlers ---------- */
 
+  const cancelLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    dragReadyRef.current = false;
+  }, []);
+
   const onDragStart = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
       const client = 'touches' in e ? e.touches[0] : e;
@@ -114,42 +144,49 @@ export default function FloatingToolkit() {
         screenX: client.clientX,
         screenY: client.clientY,
       };
-      setIsDragging(true);
+      dragReadyRef.current = false;
+      /* Long-press before the toolkit becomes movable. */
+      longPressTimerRef.current = setTimeout(() => {
+        dragReadyRef.current = true;
+        setIsDragging(true);
+        setPos({ x: dragStartRef.current.x, y: dragStartRef.current.y });
+      }, LONG_PRESS_MS);
     },
     []
   );
 
   const onDragMove = useCallback(
     (e: MouseEvent | TouchEvent) => {
-      if (!isDragging) return;
+      if (!dragReadyRef.current || !isDragging) return;
       const client = 'touches' in e ? e.touches[0] : e;
       const dx = client.clientX - dragStartRef.current.screenX;
       const dy = client.clientY - dragStartRef.current.screenY;
       setPos({ x: dragStartRef.current.x + dx, y: dragStartRef.current.y + dy });
     },
-    [isDragging]
+    [dragReadyRef.current, isDragging]
   );
 
   const onDragEnd = useCallback(() => {
+    cancelLongPress();
     if (!isDragging || !dockRef.current) {
       setIsDragging(false);
+      setHoverSlot(null);
       return;
     }
     const rect = dockRef.current.getBoundingClientRect();
     const edge = nearestEdge(rect.left, rect.top, rect.width, rect.height);
 
     if (edge) {
-      /* Snap to the nearest edge. */
       setDock(edge.dock);
       setPos(dockedPosition());
       setOrigin({ x: pos.x, y: pos.y, dock: edge.dock });
     } else {
-      /* Middle of screen — bounce back to origin. */
       setDock(origin.dock);
       bounceTo(origin);
     }
     setIsDragging(false);
-  }, [isDragging, nearestEdge, dockedPosition, pos, origin]);
+    setHoverSlot(null);
+  }, [cancelLongPress, isDragging, nearestEdge, dockedPosition, pos, origin]);
 
   /* Animate `pos` from current to `target` over BOUNCE_MS, then dock. */
   const bounceTo = useCallback((target: { x: number; y: number; dock: Dock }) => {
@@ -160,7 +197,6 @@ export default function FloatingToolkit() {
     const animate = (now: number) => {
       const elapsed = now - startTime;
       const t = Math.min(elapsed / BOUNCE_MS, 1);
-      /* Ease-out quad. */
       const ease = 1 - (1 - t) * (1 - t);
       setPos({
         x: start.x + (target.x - start.x) * ease,
@@ -175,9 +211,9 @@ export default function FloatingToolkit() {
     requestAnimationFrame(animate);
   }, [pos, dockedPosition]);
 
-  /* Global move/end listeners so drags leaving the bar are still captured. */
+  /* Global move/end listeners. */
   useEffect(() => {
-    if (!isDragging) return;
+    if (!dragReadyRef.current || !isDragging) return;
     const move = (e: MouseEvent | TouchEvent) => onDragMove(e as MouseEvent);
     const end = () => {
       onDragEnd();
@@ -196,12 +232,30 @@ export default function FloatingToolkit() {
       window.removeEventListener('mouseup', end);
       window.removeEventListener('touchend', end);
     };
-  }, [isDragging, onDragMove, onDragEnd]);
+  }, [dragReadyRef.current, isDragging, onDragMove, onDragEnd]);
+
+  /* Highlight the nearest slot while hovering during drag. */
+  useEffect(() => {
+    if (!isDragging || !dragReadyRef.current) {
+      setHoverSlot(null);
+      return;
+    }
+    if (!dockRef.current) return;
+    const rect = dockRef.current.getBoundingClientRect();
+    const slots = slotPositions();
+    let best: { dock: Dock; dist: number } | null = null;
+    for (const slot of slots) {
+      const dist = Math.hypot(rect.left - slot.x, rect.top - slot.y);
+      if (!best || dist < best.dist) best = { dock: slot.dock, dist };
+    }
+    if (best && best.dist < DOCK_THRESHOLD) setHoverSlot(best.dock);
+    else setHoverSlot(null);
+  }, [isDragging, dragReadyRef.current, slotPositions]);
 
   /* Keep docked position centered on resize. */
   useEffect(() => {
     const onResize = () => {
-      if (!isDragging) setPos(dockedPosition());
+      if (!dragReadyRef.current || !isDragging) setPos(dockedPosition());
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -239,14 +293,12 @@ export default function FloatingToolkit() {
           : { left: pos.x, top: pos.y, height: 'auto' }),
   };
 
-  /* ---------- layer 1: tool picker ---------- */
-
   return (
     <div
       ref={dockRef}
       style={style}
     >
-      {/* Drag handle — the only place that starts a drag */}
+      {/* Drag handle — long-press (~1s) to pick up, then drag to an edge slot */}
       <div
         style={{
           width: isHorizontal ? 22 : 6,
@@ -258,8 +310,10 @@ export default function FloatingToolkit() {
         }}
         onMouseDown={onDragStart}
         onTouchStart={onDragStart}
+        onMouseUp={cancelLongPress}
+        onTouchEnd={cancelLongPress}
+        onMouseLeave={cancelLongPress}
       />
-
       {/* LAYER 1 — tool picker */}
       <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
         {TOOLS.map((t) => {
@@ -397,6 +451,46 @@ export default function FloatingToolkit() {
         </div>
       )}
 
+      {/* 4 dock slot indicators — shown while hovering over a slot during drag */}
+      {isDragging && dragReadyRef.current && hoverSlot && (
+        <div
+          style={{
+            position: 'fixed',
+            pointerEvents: 'none',
+            top: 0,
+            left: 0,
+            width: '100vw',
+            height: '100vh',
+            zIndex: 49,
+          }}
+        >
+          {slotPositions().map((slot) => {
+            const active = slot.dock === hoverSlot;
+            return (
+              <div
+                key={slot.dock}
+                style={{
+                  position: 'absolute',
+                  left: slot.x,
+                  top: slot.y,
+                  width: isHorizontal ? 300 : 44,
+                  height: isHorizontal ? 44 : 300,
+                  background: active ? 'rgba(168, 85, 247, 0.25)' : 'rgba(255,255,255,0.06)',
+                  border: active
+                    ? '2px dashed var(--border-focus)'
+                    : '1px dashed rgba(255,255,255,0.15)',
+                  borderRadius: 8,
+                  backdropFilter: active ? 'blur(4px)' : 'none',
+                  transition: 'all 0.15s ease',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
