@@ -265,6 +265,9 @@ async function syncFromCloud() {
       }
     }
     if (wrote) console.log(`[bitpad] synced ${wrote} note(s) from cloud`);
+  } catch {
+    /* best-effort sync; ignore failures */
+  }
 }
 
 /* ---------- IPC: window controls ---------- */
@@ -286,4 +289,3 @@ ipcMain.handle('window:maximize', () => {
 ipcMain.handle('window:close', () => {
   if (mainWindow) mainWindow.close();
 });
-}
