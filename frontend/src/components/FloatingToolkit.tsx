@@ -1,19 +1,18 @@
-/* frontend/src/components/FloatingToolkit.tsx — Notability-style floating toolbar.
+/* frontend/src/components/FloatingToolkit.tsx — Notability-style two-layer toolkit.
  *
- * A draggable, dockable tool bar that sits on top of the canvas.
- *   • Default: docked at top center.
- *   • Drag it to any edge (top / bottom / left / right middle) to dock like the
- *     Windows taskbar; drag it away from an edge to float freely.
- *   • Holds the active tool, color, width, undo/redo, and export.
+ * Layer 1 (top strip): pick the tool (pen / highlighter / eraser / lasso).
+ * Layer 2 (slides out below): customize the chosen tool — colour dots, width
+ * slider, stroke-style selector.
  *
- * The toolbar owns no canvas state directly — it talks through useAppStore so
- * the Canvas and the toolbar stay in sync.
+ * Docking: the toolkit only ever sits at a fixed edge (top / right / bottom /
+ * left). Dragging it to the middle of the screen makes it bounce back to its
+ * origin dock instead of floating freely.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { PALETTE } from '@/types';
 
-type Dock = 'top' | 'bottom' | 'left' | 'right' | 'floating';
+type Dock = 'top' | 'bottom' | 'left' | 'right';
 
 type ToolItem = {
   id: 'pen' | 'highlighter' | 'eraser' | 'lasso';
@@ -28,11 +27,10 @@ const TOOLS: ToolItem[] = [
   { id: 'lasso', icon: '🔗', label: 'Lasso' },
 ];
 
-const TOOLBAR_W = 46;   // width when docked vertically (left/right)
-const DOCK_THRESHOLD = 40; // px from an edge to snap-dock
-const FLOAT_MIN_W = 220; // min width when floating
+const TOOLBAR_W = 44;   // width of layer 1 strip (vertical dock)
+const DOCK_THRESHOLD = 45; // px from an edge to snap-dock
+const BOUNCE_MS = 220;   // bounce-back animation duration
 
-/* Stroke style options — label glyphs for the toolbar buttons. */
 const STROKE_STYLES: { id: 'uniform' | 'pressure' | 'dashed' | 'dotted'; label: string }[] = [
   { id: 'uniform', label: '—' },
   { id: 'pressure', label: '▰▱' },
@@ -44,63 +42,68 @@ export default function FloatingToolkit() {
   const tool = useAppStore((s) => s.tool);
   const penColor = useAppStore((s) => s.penColor);
   const penWidth = useAppStore((s) => s.penWidth);
-  const undo = useAppStore((s) => s.undo);
-  const redo = useAppStore((s) => s.redo);
+  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
   const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
-  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const clearStrokes = useAppStore((s) => s.clearStrokes);
 
   /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
-  const [pos, setPos] = useState({ x: 0, y: 0 }); // used when floating
+  /* `pos` is the on-screen location while dragging / floating. */
+  const [pos, setPos] = useState({ x: 0, y: 0 });
+  /* `origin` is the last good docked position (where we bounce back to). */
+  const [origin, setOrigin] = useState({ x: 0, y: 0, dock: 'top' as Dock });
   const [isDragging, setIsDragging] = useState(false);
 
   const dragStartRef = useRef({ x: 0, y: 0, screenX: 0, screenY: 0 });
   const dockRef = useRef<HTMLDivElement>(null);
 
-  /* Compute the docked position for a given dock side. */
+  /* Docked position for a given dock side, measured from the element box. */
   const dockedPosition = useCallback((): { x: number; y: number } => {
     if (!dockRef.current) return { x: 0, y: 0 };
     const { innerWidth: W, innerHeight: H } = window;
     const el = dockRef.current;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    const pad = 12;
 
     switch (dock) {
       case 'top':
-        return { x: (W - w) / 2, y: 0 };
+        return { x: (W - w) / 2, y: pad };
       case 'bottom':
-        return { x: (W - w) / 2, y: H - h };
+        return { x: (W - w) / 2, y: H - h - pad };
       case 'left':
-        return { x: 0, y: (H - h) / 2 };
+        return { x: pad, y: (H - h) / 2 };
       case 'right':
-        return { x: W - w, y: (H - h) / 2 };
-      default:
-        return pos;
+        return { x: W - w - pad, y: (H - h) / 2 };
     }
-  }, [dock, pos]);
+  }, [dock]);
 
-  /* Given a raw screen position, decide which edge (if any) it should snap to. */
-  const snapToEdge = useCallback(
-    (x: number, y: number, w: number, h: number): Dock => {
+  /* Decide which edge (if any) a release position is closest to. */
+  const nearestEdge = useCallback(
+    (x: number, y: number, w: number, h: number): { dock: Dock; dist: number } | null => {
       const { innerWidth: W, innerHeight: H } = window;
       const leftDist = x;
       const rightDist = W - (x + w);
       const topDist = y;
       const bottomDist = H - (y + h);
-      const min = Math.min(leftDist, rightDist, topDist, bottomDist);
-      if (min > DOCK_THRESHOLD) return 'floating';
-      if (min === topDist) return 'top';
-      if (min === bottomDist) return 'bottom';
-      if (min === leftDist) return 'left';
-      return 'right';
+      const cands: Array<{ dock: Dock; dist: number }> = [
+        { dock: 'top', dist: topDist },
+        { dock: 'bottom', dist: bottomDist },
+        { dock: 'left', dist: leftDist },
+        { dock: 'right', dist: rightDist },
+      ];
+      cands.sort((a, b) => a.dist - b.dist);
+      const best = cands[0];
+      if (!best || best.dist > DOCK_THRESHOLD) return null;
+      return best;
     },
     []
   );
 
   /* ---------- drag handlers ---------- */
+
   const onDragStart = useCallback(
     (e: React.MouseEvent | React.TouchEvent) => {
       const client = 'touches' in e ? e.touches[0] : e;
@@ -124,7 +127,6 @@ export default function FloatingToolkit() {
       const dx = client.clientX - dragStartRef.current.screenX;
       const dy = client.clientY - dragStartRef.current.screenY;
       setPos({ x: dragStartRef.current.x + dx, y: dragStartRef.current.y + dy });
-      setDock('floating');
     },
     [isDragging]
   );
@@ -135,15 +137,46 @@ export default function FloatingToolkit() {
       return;
     }
     const rect = dockRef.current.getBoundingClientRect();
-    const nextDock = snapToEdge(rect.left, rect.top, rect.width, rect.height);
-    setDock(nextDock);
-    if (nextDock !== 'floating') {
+    const edge = nearestEdge(rect.left, rect.top, rect.width, rect.height);
+
+    if (edge) {
+      /* Snap to the nearest edge. */
+      setDock(edge.dock);
       setPos(dockedPosition());
+      setOrigin({ x: pos.x, y: pos.y, dock: edge.dock });
+    } else {
+      /* Middle of screen — bounce back to origin. */
+      setDock(origin.dock);
+      bounceTo(origin);
     }
     setIsDragging(false);
-  }, [isDragging, snapToEdge, dockedPosition]);
+  }, [isDragging, nearestEdge, dockedPosition, pos, origin]);
 
-  /* Global mouse/touch move + end listeners (capture drags that leave the bar). */
+  /* Animate `pos` from current to `target` over BOUNCE_MS, then dock. */
+  const bounceTo = useCallback((target: { x: number; y: number; dock: Dock }) => {
+    const el = dockRef.current;
+    if (!el) return;
+    const start = { ...pos };
+    const startTime = performance.now();
+    const animate = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(elapsed / BOUNCE_MS, 1);
+      /* Ease-out quad. */
+      const ease = 1 - (1 - t) * (1 - t);
+      setPos({
+        x: start.x + (target.x - start.x) * ease,
+        y: start.y + (target.y - start.y) * ease,
+      });
+      if (t < 1) {
+        requestAnimationFrame(animate);
+      } else {
+        setPos(dockedPosition());
+      }
+    };
+    requestAnimationFrame(animate);
+  }, [pos, dockedPosition]);
+
+  /* Global move/end listeners so drags leaving the bar are still captured. */
   useEffect(() => {
     if (!isDragging) return;
     const move = (e: MouseEvent | TouchEvent) => onDragMove(e as MouseEvent);
@@ -166,24 +199,27 @@ export default function FloatingToolkit() {
     };
   }, [isDragging, onDragMove, onDragEnd]);
 
-  /* Recompute docked position on resize so the bar stays centered. */
+  /* Keep docked position centered on resize. */
   useEffect(() => {
     const onResize = () => {
-      if (dock !== 'floating') setPos(dockedPosition());
+      if (!isDragging) setPos(dockedPosition());
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
-  }, [dock, dockedPosition]);
+  }, [isDragging, dockedPosition]);
 
   /* ---------- layout ---------- */
-  const isHorizontal = dock === 'top' || dock === 'bottom' || dock === 'floating';
+  const isHorizontal = dock === 'top' || dock === 'bottom';
+  const showCustom = tool === 'pen' || tool === 'highlighter';
+
   const style: React.CSSProperties = {
     position: 'fixed',
     zIndex: 50,
     display: 'flex',
-    flexDirection: isHorizontal ? 'row' : 'column',
+    flexDirection: isHorizontal ? 'column' : 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 0,
     padding: '6px 8px',
     background: 'rgba(20, 18, 24, 0.85)',
     backdropFilter: 'blur(12px)',
@@ -194,19 +230,17 @@ export default function FloatingToolkit() {
     cursor: isDragging ? 'grabbing' : 'grab',
     touchAction: 'none',
     userSelect: 'none',
-    ...(dock === 'floating'
-      ? { left: pos.x, top: pos.y, minWidth: FLOAT_MIN_W }
-      : dock === 'top'
+    transition: isDragging ? 'none' : 'all 0.25s ease',
+    ...(dock === 'top'
+      ? { left: pos.x, top: pos.y, width: 'auto' }
+      : dock === 'bottom'
         ? { left: pos.x, top: pos.y, width: 'auto' }
-        : dock === 'bottom'
-          ? { left: pos.x, top: pos.y, width: 'auto' }
-          : dock === 'left'
-            ? { left: pos.x, top: pos.y, height: 'auto' }
-            : { left: pos.x, top: pos.y, height: 'auto' }),
+        : dock === 'left'
+          ? { left: pos.x, top: pos.y, height: 'auto' }
+          : { left: pos.x, top: pos.y, height: 'auto' }),
   };
 
-  const penWidthOptions =
-    tool === 'highlighter' ? [18] : [2, 4, 6, 8];
+  /* ---------- layer 1: tool picker ---------- */
 
   return (
     <div
@@ -215,19 +249,19 @@ export default function FloatingToolkit() {
       onMouseDown={onDragStart}
       onTouchStart={onDragStart}
     >
-      {/* Drag handle (top / left edge depending on orientation) */}
+      {/* Drag handle */}
       <div
         style={{
-          width: isHorizontal ? 20 : 6,
-          height: isHorizontal ? 6 : 20,
+          width: isHorizontal ? 22 : 6,
+          height: isHorizontal ? 6 : 22,
           background: 'rgba(255,255,255,0.25)',
           borderRadius: isHorizontal ? 3 : 2,
-          marginBottom: isHorizontal ? 4 : 0,
-          marginRight: !isHorizontal ? 4 : 0,
+          marginBottom: isHorizontal ? 6 : 0,
+          marginRight: !isHorizontal ? 6 : 0,
         }}
       />
 
-      {/* Tool row */}
+      {/* LAYER 1 — tool picker */}
       <div style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
         {TOOLS.map((t) => {
           const active = tool === t.id;
@@ -260,150 +294,109 @@ export default function FloatingToolkit() {
         })}
       </div>
 
-      {/* Undo / Redo */}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 6 }}>
-        <button
-          onClick={undo}
-          title="Undo"
+      {/* LAYER 2 — customization panel (colour / width / style for chosen tool) */}
+      {showCustom && (
+        <div
           style={{
-            width: 28,
-            height: 28,
-            borderRadius: 6,
-            border: '1px solid rgba(255,255,255,0.25)',
-            background: 'transparent',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            fontSize: 14,
             display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            flexDirection: 'column',
+            gap: 6,
+            marginTop: isHorizontal ? 6 : 0,
+            marginLeft: !isHorizontal ? 6 : 0,
+            padding: '6px 8px',
+            background: 'rgba(20, 18, 24, 0.7)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            border: '1px solid rgba(90, 74, 106, 0.35)',
+            borderRadius: 8,
           }}
         >
-          ↩
-        </button>
-        <button
-          onClick={redo}
-          title="Redo"
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 6,
-            border: '1px solid rgba(255,255,255,0.25)',
-            background: 'transparent',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            fontSize: 14,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          ↪
-        </button>
-      </div>
+          {/* Colour dots */}
+          <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }}>
+            {PALETTE.map((c) => (
+              <button
+                key={c}
+                onClick={() => setPen(c, penWidth)}
+                title={c}
+                style={{
+                  width: 20,
+                  height: 20,
+                  borderRadius: 50,
+                  background: c,
+                  border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                {penColor === c ? '✓' : null}
+              </button>
+            ))}
+          </div>
 
-      {/* Color dots */}
-      <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 8 }}>
-        {PALETTE.map((c) => (
-          <button
-            key={c}
-            onClick={() => setPen(c, penWidth)}
-            title={c}
-            style={{
-              width: 20,
-              height: 20,
-              borderRadius: 50,
-              background: c,
-              border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            {penColor === c ? '✓' : null}
-          </button>
-        ))}
-      </div>
-
-      {/* Stroke style selector */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 3,
-          alignItems: 'center',
-          marginLeft: 8,
-          fontSize: 9,
-          fontWeight: 700,
-          fontFamily: 'Courier New, monospace',
-          color: 'var(--text-muted)',
-        }}
-      >
-        {STROKE_STYLES.map((s) => {
-          const active = strokeStyle === s.id;
-          return (
-            <button
-              key={s.id}
-              onClick={() => setStrokeStyle(s.id)}
-              title={s.id}
+          {/* Width slider */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, width: '100%' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, color: 'var(--text-muted)', fontFamily: 'Courier New, monospace' }}>
+              <span>Width</span>
+              <span>{penWidth}</span>
+            </div>
+            <input
+              type="range"
+              min="1"
+              max="12"
+              value={penWidth}
+              onChange={(e) => setPen(penColor, Number(e.target.value))}
               style={{
-                width: 26,
-                height: 20,
-                borderRadius: 4,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 10,
-                border: active
-                  ? '2px solid var(--border-focus)'
-                  : '1px solid rgba(255,255,255,0.25)',
-                background: active
-                  ? 'rgba(168, 85, 247, 0.2)'
-                  : 'rgba(255,255,255,0.06)',
-                color: active ? 'var(--border-focus)' : 'var(--text-muted)',
+                width: '100%',
+                accentColor: 'var(--border-focus)',
                 cursor: 'pointer',
               }}
-            >
-              {s.label}
-            </button>
-          );
-        })}
-      </div>
+            />
+          </div>
 
-      {/* Width quick-toggle */}
-      <button
-        onClick={() => {
-          const opts = penWidthOptions;
-          const idx = opts.indexOf(penWidth);
-          const next = opts[(idx + 1) % opts.length];
-          setPen(penColor, next);
-        }}
-        title={`Width ${penWidth}`}
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: 6,
-          border: '1px solid rgba(255,255,255,0.25)',
-          background: 'rgba(255,255,255,0.06)',
-          color: 'var(--text)',
-          cursor: 'pointer',
-          fontSize: 11,
-          fontWeight: 700,
-          fontFamily: 'Courier New, monospace',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginLeft: 8,
-        }}
-      >
-        {penWidth}
-      </button>
+          {/* Stroke style selector */}
+          <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+            {STROKE_STYLES.map((s) => {
+              const active = strokeStyle === s.id;
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => setStrokeStyle(s.id)}
+                  title={s.id}
+                  style={{
+                    width: 24,
+                    height: 20,
+                    borderRadius: 4,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: 10,
+                    border: active
+                      ? '2px solid var(--border-focus)'
+                      : '1px solid rgba(255,255,255,0.25)',
+                    background: active
+                      ? 'rgba(168, 85, 247, 0.2)'
+                      : 'rgba(255,255,255,0.06)',
+                    color: active ? 'var(--border-focus)' : 'var(--text-muted)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {s.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-      {/* Clear */}
+      {/* Clear (always visible) */}
       <button
         onClick={clearStrokes}
         title="Clear"
         style={{
+          marginTop: isHorizontal ? 6 : 0,
+          marginLeft: !isHorizontal ? 6 : 0,
           width: 28,
           height: 28,
           borderRadius: 6,
@@ -415,7 +408,6 @@ export default function FloatingToolkit() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          marginLeft: 6,
         }}
       >
         ✕

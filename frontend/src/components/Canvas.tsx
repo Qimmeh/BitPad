@@ -1,9 +1,14 @@
-/* frontend/src/components/Canvas.tsx — Focused A4 note view (Notability-style).
+/* frontend/src/components/Canvas.tsx — Notability-style infinite-scroll canvas.
  *
- * Layout matches the reference: single centered top toolbar, colour dots below,
- * right sidebar with undo/redo/share/more/layers, page-size badge bottom right.
+ * Layout (matches Notability reference):
+ *   • No visible chrome bar — top-left subtle back button, top-right invisible
+ *     action buttons (undo / redo / share / more / AI).
+ *   • FloatingToolkit docks to a fixed edge (top / right / bottom / left);
+ *     dragging it to the middle bounces it back to its origin.
+ *   • Infinite vertical scroll of A4 pages: when the last page has strokes,
+ *     a fresh blank page appears below it.
  */
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import type { Stroke } from '@/types';
 import { A4 } from '@/types';
@@ -12,6 +17,7 @@ import FloatingToolkit from '@/components/FloatingToolkit';
 
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
+const PAGE_GAP = 24;          // vertical gap between pages
 const PADDING = 28;
 const HIGHLIGHTER_WIDTH = 18;
 
@@ -33,18 +39,53 @@ export default function Canvas() {
   const activeNoteId = useAppStore((s) => s.activeNoteId);
   const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
   const pushHistory = useAppStore((s) => s.pushHistory);
+  const undo = useAppStore((s) => s.undo);
+  const redo = useAppStore((s) => s.redo);
   const noteTitle = useAppStore(
     (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
   );
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
   const strokeStyle = useAppStore((s) => s.strokeStyle);
 
+  /* ---------- infinite pages ---------- */
+  const [pageCount, setPageCount] = useState(1);
+
+  const pageHasStrokes = (pageIndex: number) => {
+    /* A "page" is a vertical slice of the scrollable area. Strokes belong to
+     * the page whose Y-range contains their points. For simplicity we treat
+     * the whole note as one scrollable strip; a stroke is "on the last page"
+     * if any of its points fall within the last page's band. */
+    const strokes = activeStrokes();
+    const pageTop = pageIndex * (PAGE_H + PAGE_GAP);
+    const pageBottom = pageTop + PAGE_H;
+    return strokes.some((s) =>
+      s.points.some((p) => p.y >= pageTop && p.y <= pageBottom)
+    );
+  };
+
   const activeStrokes = useCallback((): Stroke[] => {
     const { notes, activeNoteId: id } = useAppStore.getState();
     return notes.find((n) => n.id === id)?.strokes ?? [];
   }, []);
 
-  /* ---------- coordinate mapping ---------- */
+  /* Add a new blank page when the user finishes drawing on the last page and
+   * that page already has content. */
+  const maybeAddPage = useCallback(() => {
+    if (pageCount === 0) return;
+    if (pageHasStrokes(pageCount - 1)) {
+      setPageCount((n) => n + 1);
+    }
+  }, [pageCount, pageHasStrokes]);
+
+  /* ---------- coordinate mapping (page-aware) ---------- */
+
+  const pageForY = useCallback(
+    (y: number): number => {
+      const pitch = PAGE_H + PAGE_GAP;
+      return Math.floor(Math.max(y, 0) / pitch);
+    },
+    []
+  );
 
   const layout = useCallback(() => {
     const { w, h } = sizeRef.current;
@@ -52,32 +93,35 @@ export default function Canvas() {
       0.05,
       Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2) / PAGE_H)
     );
-    return {
-      scale,
-      offsetX: (w - PAGE_W * scale) / 2,
-      offsetY: (h - PAGE_H * scale) / 2,
-    };
+    return { scale, offsetX: (w - PAGE_W * scale) / 2, offsetY: 0 };
   }, []);
 
   const toPage = useCallback(
-    (clientX: number, clientY: number): PagePoint => {
+    (clientX: number, clientY: number): PagePoint & { page: number } => {
       const canvas = canvasRef.current!;
       const rect = canvas.getBoundingClientRect();
       const { scale, offsetX, offsetY } = layout();
       const cssX = ((clientX - rect.left) / rect.width) * sizeRef.current.w;
       const cssY = ((clientY - rect.top) / rect.height) * sizeRef.current.h;
-      return { x: (cssX - offsetX) / scale, y: (cssY - offsetY) / scale };
+      const pageY = cssY - offsetY;
+      const page = pageForY(pageY);
+      const localY = pageY - page * (PAGE_H + PAGE_GAP);
+      return {
+        x: (cssX - offsetX) / scale,
+        y: localY / scale,
+        page,
+      };
     },
-    [layout]
+    [layout, pageForY]
   );
 
-  const inPage = useCallback((p: PagePoint) => {
+  const inPage = useCallback((p: PagePoint & { page: number }) => {
     return p.x >= 0 && p.y >= 0 && p.x <= PAGE_W && p.y <= PAGE_H;
   }, []);
 
   /* ---------- painting ---------- */
 
-  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke) => {
+  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, page: number) => {
     if (s.points.length === 0) return;
     ctx.beginPath();
     if (s.points.length === 1) {
@@ -92,37 +136,42 @@ export default function Canvas() {
     ctx.lineJoin = 'round';
     ctx.globalAlpha = s.width >= HIGHLIGHTER_WIDTH ? 0.4 : 1;
 
+    /* Vertical offset so strokes render on their own page band. */
+    const pageY = page * (PAGE_H + PAGE_GAP);
+    ctx.translate(0, pageY);
+
     if (s.style === 'dashed' || s.style === 'dotted') {
-      /* Dashed / dotted — use canvas line dash pattern. */
       const dash = s.style === 'dotted'
         ? [Math.max(s.width / 2, 2), Math.max(s.width / 2, 2)]
         : [Math.max(s.width * 1.5, 6), Math.max(s.width * 0.75, 3)];
       ctx.setLineDash(dash);
       ctx.lineWidth = s.width;
-      ctx.moveTo(s.points[0].x, s.points[0].y);
-      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+      ctx.moveTo(s.points[0].x, s.points[0].y - pageY);
+      for (let i = 1; i < s.points.length; i++) {
+        ctx.lineTo(s.points[i].x, s.points[i].y - pageY);
+      }
       ctx.stroke();
       ctx.setLineDash([]);
     } else if (s.style === 'pressure') {
-      /* Pressure — width fades from full at the start to 30% at the end,
-       * drawn as short segments so each can have its own width. */
       const total = s.points.length;
       for (let i = 0; i < total - 1; i++) {
         const t = i / Math.max(total - 1, 1);
-        const width = s.width * (1 - t * 0.7); /* 100% -> 30% */
+        const width = s.width * (1 - t * 0.7);
         ctx.beginPath();
         ctx.lineWidth = width;
-        ctx.moveTo(s.points[i].x, s.points[i].y);
-        ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y);
+        ctx.moveTo(s.points[i].x, s.points[i].y - pageY);
+        ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y - pageY);
         ctx.stroke();
       }
     } else {
-      /* Uniform — constant width solid line (default). */
       ctx.lineWidth = s.width;
-      ctx.moveTo(s.points[0].x, s.points[0].y);
-      for (let i = 1; i < s.points.length; i++) ctx.lineTo(s.points[i].x, s.points[i].y);
+      ctx.moveTo(s.points[0].x, s.points[0].y - pageY);
+      for (let i = 1; i < s.points.length; i++) {
+        ctx.lineTo(s.points[i].x, s.points[i].y - pageY);
+      }
       ctx.stroke();
     }
+    ctx.translate(0, -pageY);
     ctx.globalAlpha = 1;
   };
 
@@ -146,7 +195,12 @@ export default function Canvas() {
     ctx.shadowBlur = 24;
     ctx.shadowOffsetY = 10;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+
+    /* Draw each page band. */
+    for (let i = 0; i < pageCount; i++) {
+      const pageY = i * (PAGE_H + PAGE_GAP);
+      ctx.fillRect(0, pageY, PAGE_W, PAGE_H);
+    }
     ctx.shadowColor = 'transparent';
     ctx.restore();
 
@@ -156,14 +210,20 @@ export default function Canvas() {
 
     ctx.strokeStyle = 'rgba(0,0,0,0.12)';
     ctx.lineWidth = 1 / scale;
-    ctx.strokeRect(0, 0, PAGE_W, PAGE_H);
+    for (let i = 0; i < pageCount; i++) {
+      const pageY = i * (PAGE_H + PAGE_GAP);
+      ctx.strokeRect(0, pageY, PAGE_W, PAGE_H);
+      ctx.strokeStyle = 'rgba(168,85,247,0.18)';
+      ctx.setLineDash([6 / scale, 6 / scale]);
+      ctx.strokeRect(40, pageY + 40, PAGE_W - 80, PAGE_H - 80);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    }
 
-    ctx.strokeStyle = 'rgba(168,85,247,0.18)';
-    ctx.setLineDash([6 / scale, 6 / scale]);
-    ctx.strokeRect(40, 40, PAGE_W - 80, PAGE_H - 80);
-    ctx.setLineDash([]);
-
-    for (const s of activeStrokes()) paintStroke(ctx, s);
+    for (const s of activeStrokes()) {
+      const page = pageForY(s.points[0]?.y ?? 0);
+      paintStroke(ctx, s, page);
+    }
 
     if (tool === 'lasso' && lassoRef.current.length > 1) {
       ctx.save();
@@ -191,7 +251,7 @@ export default function Canvas() {
     }
 
     ctx.restore();
-  }, [activeStrokes, layout, selectedStrokeIds, tool]);
+  }, [activeStrokes, layout, pageCount, pageForY, selectedStrokeIds, tool]);
 
   redrawRef.current = draw;
 
@@ -228,7 +288,7 @@ export default function Canvas() {
 
   useEffect(() => {
     draw();
-  }, [draw, activeNoteId]);
+  }, [draw, activeNoteId, pageCount]);
 
   useEffect(() => {
     const unsub = useAppStore.subscribe((state, prev) => {
@@ -250,7 +310,7 @@ export default function Canvas() {
       drawingRef.current = true;
 
       if (tool === 'lasso') {
-        lassoRef.current = [p];
+        lassoRef.current = [{ x: p.x, y: p.y }];
         draw();
         return;
       }
@@ -259,15 +319,15 @@ export default function Canvas() {
         return;
       }
       const width = tool === 'highlighter' ? HIGHLIGHTER_WIDTH : penWidth;
-      const stroke = createStroke(penColor, width, [p], strokeStyle);
+      const stroke = createStroke(penColor, width, [{ x: p.x, y: p.y }], strokeStyle);
       activeStrokeRef.current = stroke;
       useAppStore.getState().addStroke(stroke);
       draw();
     },
-    [draw, inPage, penColor, penWidth, toPage, tool]
+    [draw, inPage, penColor, penWidth, toPage, tool, strokeStyle]
   );
 
-  const eraseAt = useCallback((p: PagePoint) => {
+  const eraseAt = useCallback((p: PagePoint & { page: number }) => {
     const state = useAppStore.getState();
     const strokes = activeStrokes();
     const radius = Math.max(state.penWidth, 2) * 3 + 6;
@@ -288,7 +348,7 @@ export default function Canvas() {
       const p = toPage(e.clientX, e.clientY);
 
       if (tool === 'lasso') {
-        lassoRef.current.push(p);
+        lassoRef.current.push({ x: p.x, y: p.y });
         draw();
         return;
       }
@@ -300,7 +360,7 @@ export default function Canvas() {
       const pts = activeStrokeRef.current.points;
       const last = pts[pts.length - 1];
       if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.8) return;
-      pts.push(p);
+      pts.push({ x: p.x, y: p.y });
       useAppStore.getState().replaceStroke(activeStrokeRef.current.id, {
         ...activeStrokeRef.current,
       });
@@ -334,126 +394,117 @@ export default function Canvas() {
     activeStrokeRef.current = null;
     if (tool !== 'lasso') {
       void pushHistory(activeStrokes());
+      maybeAddPage();
     }
     draw();
-  }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory]);
+  }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory, maybeAddPage]);
 
   /* ---------- page actions ---------- */
 
   const exportPng = useCallback(() => {
     const out = document.createElement('canvas');
     out.width = PAGE_W;
-    out.height = PAGE_H;
+    out.height = PAGE_H * pageCount + PAGE_GAP * Math.max(pageCount - 1, 0);
     const ctx = out.getContext('2d');
     if (!ctx) return;
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
-    for (const s of activeStrokes()) paintStroke(ctx, s);
+    ctx.fillRect(0, 0, out.width, out.height);
+    for (let i = 0; i < pageCount; i++) {
+      ctx.save();
+      ctx.translate(0, i * (PAGE_H + PAGE_GAP));
+      for (const s of activeStrokes()) paintStroke(ctx, s, i);
+      ctx.restore();
+    }
     const a = document.createElement('a');
     a.download = `bitpad-${(noteTitle || 'note').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
     a.href = out.toDataURL('image/png');
     a.click();
-  }, [activeStrokes, noteTitle]);
+  }, [activeStrokes, noteTitle, pageCount, paintStroke]);
+
+  const invisibleBtn = (children: React.ReactNode, onClick: () => void) => (
+    <button
+      onClick={onClick}
+      style={{
+        width: 34,
+        height: 34,
+        borderRadius: 6,
+        background: 'transparent',
+        border: 'none',
+        color: 'var(--text-muted)',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        fontSize: 16,
+        opacity: 0.6,
+      }}
+    >
+      {children}
+    </button>
+  );
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0 }}>
-      <header
+    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0, position: 'relative' }}>
+      {/* Top-left: subtle back button (invisible chrome) */}
+      <button
+        onClick={() => useAppStore.getState().setActiveNote(null)}
         style={{
-          height: 60,
-          flexShrink: 0,
+          position: 'absolute',
+          top: 10,
+          left: 10,
+          zIndex: 60,
+          width: 30,
+          height: 30,
+          borderRadius: 6,
+          background: 'rgba(255,255,255,0.04)',
+          border: 'none',
+          color: 'var(--text-muted)',
+          cursor: 'pointer',
           display: 'flex',
           alignItems: 'center',
-          gap: 10,
-          padding: '0 20px',
-          borderBottom: '1px solid var(--border)',
-          background: 'var(--surface)',
+          justifyContent: 'center',
+          fontSize: 14,
+          opacity: 0.5,
+        }}
+        title="Back"
+      >
+        ←
+      </button>
+
+      {/* Top-right: Notability-style invisible action bar */}
+      <div
+        style={{
+          position: 'absolute',
+          top: 10,
+          right: 10,
+          zIndex: 60,
+          display: 'flex',
+          gap: 6,
         }}
       >
-        {/* Back arrow */}
-        <button
-          className="btn"
-          style={{ width: 34, height: 34, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, padding: 0, background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-          title="Back"
-        >
-          ←
-        </button>
+        {invisibleBtn('↩', undo)}
+        {invisibleBtn('↪', redo)}
+        {invisibleBtn('⬇', exportPng)}
+        {invisibleBtn('⋮', () => {})}
+        {invisibleBtn('✦', () => {})}
+      </div>
 
-        <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 15, fontWeight: 700, color: 'var(--text-muted)', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-          {noteTitle || 'Untitled'}
-        </div>
-
-        <div style={{ flex: 1 }} />
-
-        {/* Right sidebar actions: export + more */}
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            className="btn"
-            onClick={exportPng}
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'transparent',
-              color: 'var(--pixel-yellow)',
-              cursor: 'pointer',
-              fontSize: 16,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Share/Export"
-          >
-            ⬇
-          </button>
-          <button
-            className="btn"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              fontSize: 14,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="More"
-          >
-            ⋮
-          </button>
-          <button
-            className="btn"
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 8,
-              border: '1px solid var(--border)',
-              background: 'transparent',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              fontSize: 14,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-            title="Layers"
-          >
-            ☰
-          </button>
-        </div>
-      </header>
-
-      {/* Floating toolkit — docks to edges, draggable like the Windows taskbar */}
+      {/* Floating toolkit — docks to fixed edges only */}
       <FloatingToolkit />
 
-      {/* Page viewport */}
+      {/* Page viewport — infinite vertical scroll of A4 pages */}
       <div
         ref={boxRef}
-        style={{ flex: 1, position: 'relative', minHeight: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+        style={{
+          flex: 1,
+          position: 'relative',
+          minHeight: 0,
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          paddingTop: 28,
+        }}
       >
         <canvas
           ref={canvasRef}
@@ -468,13 +519,6 @@ export default function Canvas() {
           onPointerCancel={endStroke}
           onPointerLeave={endStroke}
         />
-      </div>
-
-      {/* Bottom-right page size badge */ }
-      <div style={{ position: 'absolute', right: 18, bottom: 18, zIndex: 20 }}>
-        <div style={{ padding: '6px 10px', borderRadius: 6, background: 'rgba(0,0,0,0.5)', border: '1px solid rgba(255,255,255,0.2)', color: '#fff', fontSize: 11, fontFamily: 'var(--font-ui)', fontWeight: 600 }}>
-          A4 · 210 × 297 mm
-        </div>
       </div>
     </div>
   );
