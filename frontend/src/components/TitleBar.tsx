@@ -12,12 +12,12 @@ const titleBarStyle: React.CSSProperties = {
   height: 36,
   display: 'flex',
   alignItems: 'center',
-  justifyContent: 'flex-end',
-  padding: '0 8px',
-  background: 'rgba(18, 18, 20, 0.8)',
-  backdropFilter: 'blur(12px)',
-  WebkitBackdropFilter: 'blur(12px)',
-  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+  justifyContent: 'space-between',
+  padding: '0 12px',
+  background: 'rgba(18, 18, 20, 0.95)',
+  backdropFilter: 'blur(16px) saturate(180%)',
+  WebkitBackdropFilter: 'blur(16px) saturate(180%)',
+  borderBottom: '1px solid rgba(255, 255, 255, 0.12)',
   userSelect: 'none',
 };
 
@@ -27,22 +27,41 @@ export default function TitleBar() {
   return (
     <header style={titleBarStyle} className="title-bar-drag">
       {/* Title area — draggable */}
-      <div className="title-bar-drag">BitPad</div>
+      <div className="title-bar-drag">
+        BitPad
+      </div>
 
       {/* Button group — right-aligned */}
-      <div style={{ display: 'flex', gap: 4 }}>
+      <div style={{ display: 'flex', gap: 6 }}>
         {/* Minimize button */}
-        <button onClick={() => (window as any).api.minimizeWindow()} title="Minimize" className="title-bar-button glass-btn">
+        <button
+          onClick={() => (window as any).api.minimizeWindow()}
+          title="Minimize"
+          className="title-bar-button glass-btn"
+        >
           –
         </button>
 
         {/* Maximize/Restore button */}
-        <button onClick={() => (window as any).api.maximizeWindow()} title="Maximize" className="title-bar-button glass-btn">
+        <button
+          onClick={() => (window as any).api.maximizeWindow()}
+          title="Maximize"
+          className="title-bar-button glass-btn"
+        >
           ❐
         </button>
 
         {/* Close button */}
-        <button onClick={() => (window as any).api.closeWindow()} title="Close" className="title-bar-button glass-btn">
+        <button
+          onClick={() => (window as any).api.closeWindow()}
+          title="Close"
+          className="title-bar-button glass-btn"
+          style={{
+            background: 'rgba(255, 69, 0, 0.2)',
+            borderColor: 'rgba(255, 69, 0, 0.4)',
+            color: '#FF4500',
+          }}
+        >
           ×
         </button>
       </div>

@@ -83,22 +83,27 @@ button {
   font-size: 12px;
   font-weight: 700;
   border-radius: 8px;
-  background: rgba(30, 30, 38, 0.6);
+  background: rgba(30, 30, 38, 0.7);
   backdrop-filter: blur(10px) saturate(150%);
   -webkit-backdrop-filter: blur(10px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
   color: var(--text);
   cursor: pointer;
   transition: all 0.15s;
   padding: 6px 12px;
   margin: 0 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 28px;
 }
 
 .glass-btn:hover {
-  background: rgba(30, 30, 38, 0.8);
+  background: rgba(30, 30, 38, 0.9);
   border-color: var(--border-focus);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
 }
 
 .glass-btn:active {

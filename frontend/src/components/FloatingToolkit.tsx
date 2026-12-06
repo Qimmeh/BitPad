@@ -11,7 +11,7 @@
  *   • Release to snap to the nearest edge slot; dragging in the middle of the
  *     screen bounces back to the origin dock.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { PALETTE } from '@/types';
 
@@ -84,6 +84,11 @@ export default function FloatingToolkit() {
         return { x: W - w - pad, y: (H - h) / 2 };
     }
   }, [dock]);
+
+  /* Initialize toolkit at docked position on mount so it doesn't start at top-left corner. */
+  useLayoutEffect(() => {
+    setPos(dockedPosition());
+  }, [dockedPosition]);
 
   /* Slot positions used to render the 4 indicators while dragging. */
   const slotPositions = useCallback((): { dock: Dock; x: number; y: number }[] => {
