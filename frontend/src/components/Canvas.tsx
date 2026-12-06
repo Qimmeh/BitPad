@@ -39,11 +39,6 @@ export default function Canvas() {
   const activeNoteId = useAppStore((s) => s.activeNoteId);
   const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
   const pushHistory = useAppStore((s) => s.pushHistory);
-  const undo = useAppStore((s) => s.undo);
-  const redo = useAppStore((s) => s.redo);
-  const noteTitle = useAppStore(
-    (s) => s.notes.find((n) => n.id === s.activeNoteId)?.title ?? ''
-  );
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
   const strokeStyle = useAppStore((s) => s.strokeStyle);
 
@@ -399,50 +394,6 @@ export default function Canvas() {
     draw();
   }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory, maybeAddPage]);
 
-  /* ---------- page actions ---------- */
-
-  const exportPng = useCallback(() => {
-    const out = document.createElement('canvas');
-    out.width = PAGE_W;
-    out.height = PAGE_H * pageCount + PAGE_GAP * Math.max(pageCount - 1, 0);
-    const ctx = out.getContext('2d');
-    if (!ctx) return;
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, out.width, out.height);
-    for (let i = 0; i < pageCount; i++) {
-      ctx.save();
-      ctx.translate(0, i * (PAGE_H + PAGE_GAP));
-      for (const s of activeStrokes()) paintStroke(ctx, s, i);
-      ctx.restore();
-    }
-    const a = document.createElement('a');
-    a.download = `bitpad-${(noteTitle || 'note').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`;
-    a.href = out.toDataURL('image/png');
-    a.click();
-  }, [activeStrokes, noteTitle, pageCount, paintStroke]);
-
-  const invisibleBtn = (children: React.ReactNode, onClick: () => void) => (
-    <button
-      onClick={onClick}
-      style={{
-        width: 34,
-        height: 34,
-        borderRadius: 6,
-        background: 'transparent',
-        border: 'none',
-        color: 'var(--text-muted)',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: 16,
-        opacity: 0.6,
-      }}
-    >
-      {children}
-    </button>
-  );
-
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', background: 'var(--bg)', minHeight: 0, position: 'relative' }}>
       {/* Top-left: subtle back button (invisible chrome) */}
@@ -470,25 +421,8 @@ export default function Canvas() {
         ←
       </button>
 
-      {/* Top-right: Notability-style invisible action bar */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 10,
-          right: 10,
-          zIndex: 60,
-          display: 'flex',
-          gap: 6,
-        }}
-      >
-        {invisibleBtn('↩', undo)}
-        {invisibleBtn('↪', redo)}
-        {invisibleBtn('⬇', exportPng)}
-        {invisibleBtn('⋮', () => {})}
-        {invisibleBtn('✦', () => {})}
-      </div>
 
-      {/* Floating toolkit — docks to fixed edges only */}
+      {/* Floating toolkit — docks to fixed edges only (viewport-fixed, outside scroll) */}
       <FloatingToolkit />
 
       {/* Page viewport — infinite vertical scroll of A4 pages */}
@@ -521,4 +455,4 @@ export default function Canvas() {
       </div>
     </div>
   );
-}
+};

@@ -53,6 +53,7 @@ function createWindow() {
     minHeight: 600,
     title: 'BitPad',
     backgroundColor: '#2A1F2E',
+    frame: false,
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
