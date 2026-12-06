@@ -100,10 +100,11 @@ export default function Canvas() {
       const cssY = ((clientY - rect.top) / rect.height) * sizeRef.current.h;
       const pageY = cssY - offsetY;
       const page = pageForY(pageY);
-      const localY = pageY - page * (PAGE_H + PAGE_GAP);
+      /* Store GLOBAL y (page units) so pageHasStrokes / paintStroke work for
+       * any page index, not just page 0. Local y is derived on demand via p.page. */
       return {
         x: (cssX - offsetX) / scale,
-        y: localY / scale,
+        y: pageY / scale,
         page,
       };
     },
@@ -111,12 +112,13 @@ export default function Canvas() {
   );
 
   const inPage = useCallback((p: PagePoint & { page: number }) => {
-    return p.x >= 0 && p.y >= 0 && p.x <= PAGE_W && p.y <= PAGE_H;
+    const localY = p.y - p.page * (PAGE_H + PAGE_GAP);
+    return p.x >= 0 && localY >= 0 && p.x <= PAGE_W && localY <= PAGE_H;
   }, []);
 
   /* ---------- painting ---------- */
 
-  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke, page: number) => {
+  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke) => {
     if (s.points.length === 0) return;
     ctx.beginPath();
     if (s.points.length === 1) {
@@ -131,19 +133,15 @@ export default function Canvas() {
     ctx.lineJoin = 'round';
     ctx.globalAlpha = s.width >= HIGHLIGHTER_WIDTH ? 0.4 : 1;
 
-    /* Vertical offset so strokes render on their own page band. */
-    const pageY = page * (PAGE_H + PAGE_GAP);
-    ctx.translate(0, pageY);
-
     if (s.style === 'dashed' || s.style === 'dotted') {
       const dash = s.style === 'dotted'
         ? [Math.max(s.width / 2, 2), Math.max(s.width / 2, 2)]
         : [Math.max(s.width * 1.5, 6), Math.max(s.width * 0.75, 3)];
       ctx.setLineDash(dash);
       ctx.lineWidth = s.width;
-      ctx.moveTo(s.points[0].x, s.points[0].y - pageY);
+      ctx.moveTo(s.points[0].x, s.points[0].y);
       for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i].x, s.points[i].y - pageY);
+        ctx.lineTo(s.points[i].x, s.points[i].y);
       }
       ctx.stroke();
       ctx.setLineDash([]);
@@ -154,19 +152,18 @@ export default function Canvas() {
         const width = s.width * (1 - t * 0.7);
         ctx.beginPath();
         ctx.lineWidth = width;
-        ctx.moveTo(s.points[i].x, s.points[i].y - pageY);
-        ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y - pageY);
+        ctx.moveTo(s.points[i].x, s.points[i].y);
+        ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y);
         ctx.stroke();
       }
     } else {
       ctx.lineWidth = s.width;
-      ctx.moveTo(s.points[0].x, s.points[0].y - pageY);
+      ctx.moveTo(s.points[0].x, s.points[0].y);
       for (let i = 1; i < s.points.length; i++) {
-        ctx.lineTo(s.points[i].x, s.points[i].y - pageY);
+        ctx.lineTo(s.points[i].x, s.points[i].y);
       }
       ctx.stroke();
     }
-    ctx.translate(0, -pageY);
     ctx.globalAlpha = 1;
   };
 
@@ -216,8 +213,7 @@ export default function Canvas() {
     }
 
     for (const s of activeStrokes()) {
-      const page = pageForY(s.points[0]?.y ?? 0);
-      paintStroke(ctx, s, page);
+      paintStroke(ctx, s);
     }
 
     if (tool === 'lasso' && lassoRef.current.length > 1) {
@@ -447,7 +443,7 @@ export default function Canvas() {
         }}
       >
         <button
-          onClick={undo}
+          onClick={() => { undo(); draw(); }}
           title="Undo"
           style={{
             width: 30,
@@ -466,7 +462,7 @@ export default function Canvas() {
           ↩
         </button>
         <button
-          onClick={redo}
+          onClick={() => { redo(); draw(); }}
           title="Redo"
           style={{
             width: 30,

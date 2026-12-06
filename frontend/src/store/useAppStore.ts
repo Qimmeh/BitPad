@@ -352,4 +352,27 @@ export const useAppStore = create<AppState>((set, get) => ({
   setErasing: (enabled) => set({ isErasing: enabled }),
 
   setLoading: (loading) => set({ isLoading: loading }),
+
+  /* Wipe every note + folder from memory and persistence. Useful to start
+   * from a clean slate. Fire-and-forget for the persistence layer. */
+  clearAllData: () => {
+    (async () => {
+      try {
+        const notes = await db.listNotes();
+        for (const n of notes) await db.deleteNote(n.id);
+        const folders = await db.listFolders();
+        for (const f of folders) await db.deleteFolder(f.id);
+      } catch (err) {
+        console.error('[bitpad] clearAllData persistence failed:', err);
+      }
+    })();
+    set({
+      notes: [],
+      folders: [],
+      activeNoteId: null,
+      activeFolderId: null,
+      history: [[]],
+      historyIndex: 0,
+    });
+  },
   }));
