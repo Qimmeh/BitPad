@@ -139,6 +139,7 @@ export default function App() {
   };
 
   const openFolder = (id: string | null) => {
+    console.log('[App] openFolder:', id);
     setActiveFolder(id);
     setView('notes');
   };

@@ -63,8 +63,8 @@ html, body, #root {
   font-size: 15px;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
-  /* Frameless window: draggable from anywhere except buttons */
-  -webkit-app-region: drag;
+  /* Only the TitleBar is draggable; everything else is no-drag */
+  -webkit-app-region: no-drag;
 }
 
 body {
@@ -116,6 +116,11 @@ button {
 }
 
 .title-bar-button {
+  -webkit-app-region: no-drag;
+}
+
+/* Interactive regions that must NOT drag the window */
+.no-drag {
   -webkit-app-region: no-drag;
 }
 

@@ -161,7 +161,11 @@ export default function Sidebar({
           return (
             <div
               key={folder.id}
-              onClick={() => onOpenFolder(folder.id)}
+              className="no-drag"
+              onClick={() => {
+                console.log('[Sidebar] folder clicked:', folder.id, folder.title);
+                onOpenFolder(folder.id);
+              }}
               role="button"
               tabIndex={0}
               style={{

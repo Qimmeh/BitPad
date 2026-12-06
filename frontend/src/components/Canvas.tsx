@@ -298,6 +298,7 @@ export default function Canvas() {
 
   const startStroke = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
+      console.log('[Canvas] pointerDown:', e.clientX, e.clientY, 'tool:', tool);
       if (e.button !== 0) return;
       const p = toPage(e.clientX, e.clientY);
       if (!inPage(p)) return;
@@ -341,7 +342,6 @@ export default function Canvas() {
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (!drawingRef.current) return;
       const p = toPage(e.clientX, e.clientY);
-
       if (tool === 'lasso') {
         lassoRef.current.push({ x: p.x, y: p.y });
         draw();
@@ -365,6 +365,7 @@ export default function Canvas() {
   );
 
   const endStroke = useCallback(() => {
+    console.log('[Canvas] pointerUp, drawing was:', drawingRef.current);
     drawingRef.current = false;
     if (tool === 'lasso' && lassoRef.current.length > 2) {
       const pts = lassoRef.current;
@@ -441,6 +442,7 @@ export default function Canvas() {
       >
         <canvas
           ref={canvasRef}
+          className="no-drag"
           style={{
             display: 'block',
             touchAction: 'none',
