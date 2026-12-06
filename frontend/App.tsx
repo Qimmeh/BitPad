@@ -15,7 +15,6 @@ import Gallery from '@/components/Gallery';
 import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
-import Icon from '@/components/Icon';
 import type { Folder, Note } from '@/types';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery';
@@ -199,17 +198,6 @@ export default function App() {
   }
 
   const isCanvas = view === 'canvas' && !!activeNoteId;
-  const activeFolder = folders.find((f) => f.id === activeFolderId) ?? null;
-  const crumb =
-    view === 'home'
-      ? 'Home'
-      : view === 'gallery'
-        ? 'Gallery'
-        : isCanvas
-          ? notes.find((n) => n.id === activeNoteId)?.title || 'Untitled'
-          : activeFolder
-            ? activeFolder.title
-            : 'All Notes';
 
   return (
     <ErrorBoundary>
@@ -229,68 +217,6 @@ export default function App() {
         )}
 
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          {/* Top bar */}
-          <header
-            style={{
-              height: 56,
-              flexShrink: 0,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 10,
-              padding: '0 20px',
-              background: 'var(--bg)',
-            }}
-          >
-            {isCanvas || view === 'notes' ? (
-              <button
-                className="btn"
-                onClick={() => setView(isCanvas ? 'notes' : 'home')}
-                title="Back"
-                style={{ width: 36, height: 36, fontSize: 15, padding: 0 }}
-              >
-                <Icon name="arrow-left" size={16} />
-              </button>
-            ) : null}
-            <div
-              style={{
-                fontSize: 15,
-                fontWeight: 700,
-                color: 'var(--text-muted)',
-                maxWidth: 420,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {crumb}
-            </div>
-            <div style={{ flex: 1 }} />
-
-            {!isCanvas && (
-              <>
-                <button className="btn" onClick={newFolder} style={{ padding: '9px 14px', fontSize: 12 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <Icon name="folder" size={14} /> New Folder
-                  </span>
-                </button>
-                <button
-                  className="btn primary"
-                  onClick={() => newNote()}
-                  style={{
-                    padding: '9px 16px',
-                    fontSize: 12,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    boxShadow: '0 4px 12px rgba(251, 191, 36, 0.35)',
-                  }}
-                >
-                  <Icon name="plus" size={14} /> New Note
-                </button>
-              </>
-            )}
-          </header>
-
           {/* Content */}
           <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
             {isCanvas ? (
