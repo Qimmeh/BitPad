@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { readAiSettings, writeAiSettings } from '@/lib/ai-settings';
+import { useAuthUser } from '@/lib/useAuthUser';
 
-export default function AiSettingsPanel() {
+export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void }) {
   const [settings, setSettings] = useState(readAiSettings);
   const [actionDraft, setActionDraft] = useState('');
+  const { user, loading, configured } = useAuthUser();
 
   const update = (next: typeof settings) => {
     setSettings(next);
@@ -16,6 +18,16 @@ export default function AiSettingsPanel() {
     update({ ...settings, quickActions: [...settings.quickActions, text] });
     setActionDraft('');
   };
+
+  if (loading) return <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Checking account…</div>;
+  if (!configured) return <div style={{ padding: 14, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>AI settings require account sign-in. Account sign-in is not configured in this build.</div>;
+  if (!user) return (
+    <div style={{ padding: 16, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', display: 'grid', gap: 10 }}>
+      <div style={{ fontWeight: 800, fontSize: 13 }}>Sign in to configure AI</div>
+      <div style={{ color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>Your OpenRouter key, model, and custom actions are only editable while you’re signed in.</div>
+      {onSignIn && <button className="btn primary" onClick={onSignIn} style={{ justifySelf: 'start' }}>Go to account</button>}
+    </div>
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxHeight: '60vh', overflowY: 'auto', paddingRight: 3 }}>

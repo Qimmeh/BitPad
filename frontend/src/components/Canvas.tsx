@@ -70,7 +70,7 @@ function buildShapePoints(kind: ShapeKind, a: PagePoint, b: PagePoint): PagePoin
   return [a, b, head1, b, head2];
 }
 
-export default function Canvas({ onBack }: { onBack: () => void }) {
+export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; onOpenAccount: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -1514,6 +1514,7 @@ export default function Canvas({ onBack }: { onBack: () => void }) {
           currentPage={currentPage}
           getCanvasDataUrl={() => canvasRef.current?.toDataURL('image/png') ?? null}
           onClose={() => setShowAiSidebar(false)}
+          onOpenAccount={onOpenAccount}
         />
       )}
     </div>

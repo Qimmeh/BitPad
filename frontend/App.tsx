@@ -9,11 +9,12 @@ import Gallery from '@/components/Gallery';
 import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
+import SettingsPage, { AccountPage } from '@/components/SettingsPage';
 import type { Folder, Note, PaperStyle } from '@/types';
 import { supabase, syncWorkspace } from '@/lib/supabase';
 import { getAppZoomMultiplier } from '@/lib/appZoom';
 
-type View = 'home' | 'notes' | 'canvas' | 'gallery';
+type View = 'home' | 'notes' | 'canvas' | 'gallery' | 'settings' | 'account';
 
 export default function App() {
   const notes = useAppStore((s) => s.notes);
@@ -33,7 +34,7 @@ export default function App() {
   const [initialized, setInitialized] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [view, setView] = useState<View>('home');
-  const [previousView, setPreviousView] = useState<'home' | 'notes' | 'gallery'>('home');
+  const [previousView, setPreviousView] = useState<Exclude<View, 'canvas'>>('home');
   const [appZoomNotice, setAppZoomNotice] = useState<string | null>(null);
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
@@ -298,15 +299,18 @@ export default function App() {
     openFolder(id);
   };
 
-  const handleNav = (id: 'home' | 'notes' | 'gallery') => {
+  const handleNav = (id: 'home' | 'notes' | 'gallery' | 'settings' | 'account') => {
     if (id === 'home') {
       setActiveNote(null);
       setView('home');
     } else if (id === 'notes') {
       setActiveFolder(null);
       setView('notes');
-    } else {
+    } else if (id === 'gallery') {
       setView('gallery');
+    } else {
+      setActiveNote(null);
+      setView(id);
     }
   };
 
@@ -372,15 +376,18 @@ export default function App() {
               onNav={handleNav}
               onOpenFolder={openFolder}
               onNewFolder={newFolder}
-              onImportNote={(noteId) => void openNote(noteId)}
             />
           )}
 
           <main className="app-main">
             {isCanvas ? (
-              <Canvas onBack={exitCanvas} />
+              <Canvas onBack={exitCanvas} onOpenAccount={() => handleNav('account')} />
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={(id) => void openNote(id)} onNewNote={() => newNote(null)} />
+            ) : view === 'settings' ? (
+              <SettingsPage onOpenAccount={() => handleNav('account')} onOpenNote={(id) => void openNote(id)} />
+            ) : view === 'account' ? (
+              <AccountPage onBack={() => handleNav('settings')} />
             ) : view === 'notes' ? (
               <NotesList
                 notes={notes}

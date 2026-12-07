@@ -1,29 +1,17 @@
 /* frontend/src/components/Sidebar.tsx — Codédex-styled navigation & folder sidebar. */
-import { useEffect, useRef, useState } from 'react';
-import type { User } from '@supabase/supabase-js';
+import { useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { decodeNoteFile } from '@/lib/notability-import';
-import { db } from '@/lib/db';
 import Icon from '@/components/Icon';
-import AiSettingsPanel from '@/components/AiSettingsPanel';
-import AccountSettingsPanel from '@/components/AccountSettingsPanel';
-import { supabase } from '@/lib/supabase';
 import type { IconName } from '@/components/Icon';
-import type { Folder, Note, PaperStyle } from '@/types';
+import { useAuthUser } from '@/lib/useAuthUser';
+import type { Folder, Note } from '@/types';
 
-type NavId = 'home' | 'notes' | 'gallery';
+type NavId = 'home' | 'notes' | 'gallery' | 'settings' | 'account';
 
 const NAV: { id: NavId; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'notes', label: 'All Notes', icon: 'note' },
   { id: 'gallery', label: 'Gallery', icon: 'grid' },
-];
-
-const PAPER_CHOICES: { id: PaperStyle; label: string }[] = [
-  { id: 'blank', label: 'Blank' },
-  { id: 'dots', label: 'Dot Grid' },
-  { id: 'ruled', label: 'Ruled' },
-  { id: 'grid', label: 'Square Grid' },
 ];
 
 export default function Sidebar({
@@ -34,7 +22,6 @@ export default function Sidebar({
   onNav,
   onOpenFolder,
   onNewFolder,
-  onImportNote,
 }: {
   folders: Folder[];
   notes: Note[];
@@ -43,39 +30,14 @@ export default function Sidebar({
   onNav: (id: NavId) => void;
   onOpenFolder: (id: string | null) => void;
   onNewFolder: () => void;
-  onImportNote?: (noteId: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'ai' | 'account'>('general');
-  const [accountUser, setAccountUser] = useState<User | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const { user: accountUser } = useAuthUser();
 
   const updateFolder = useAppStore((s) => s.updateFolder);
   const deleteFolder = useAppStore((s) => s.deleteFolder);
-  const scanlines = useAppStore((s) => s.scanlines);
-  const setScanlines = useAppStore((s) => s.setScanlines);
-  const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
-  const setDefaultPaperStyle = useAppStore((s) => s.setDefaultPaperStyle);
-  const clearAllData = useAppStore((s) => s.clearAllData);
-  const addNote = useAppStore((s) => s.addNote);
-  const setStrokes = useAppStore((s) => s.setStrokes);
-  const initHistory = useAppStore((s) => s.initHistory);
-
-  useEffect(() => {
-    if (!supabase) return;
-    void supabase.auth.getUser().then(({ data }) => setAccountUser(data.user));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => setAccountUser(session?.user ?? null));
-    return () => data.subscription.unsubscribe();
-  }, []);
-
-  const openAccountSettings = () => {
-    setSettingsTab('account');
-    setShowSettings(true);
-  };
 
   const commitRename = () => {
     if (editingId) {
@@ -85,43 +47,6 @@ export default function Sidebar({
     }
     setEditingId(null);
     setDraft('');
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.note')) {
-      alert('Please select a .note file (Notability export).');
-      return;
-    }
-    try {
-      const buffer = await file.arrayBuffer();
-      const decoded = window.api?.notabilityImport
-        ? await window.api.notabilityImport(buffer)
-        : decodeNoteFile(buffer);
-      const first = decoded.notes?.[0];
-      if (!first) {
-        alert('No notes found in that .note file.');
-        return;
-      }
-      const title = first.title || file.name.replace(/\.note$/i, '') || 'Imported Note';
-      const id = addNote({ title, folderId: null });
-      setStrokes(first.strokes ?? []);
-      initHistory(first.strokes ?? []);
-      void db.saveNote({
-        id,
-        title,
-        strokes: first.strokes ?? [],
-        folderId: null,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      });
-      setShowSettings(false);
-      onImportNote?.(id);
-    } catch (err) {
-      console.error('[Sidebar] import failed:', err);
-      alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
-    }
   };
 
   const visibleFolders = query.trim()
@@ -144,14 +69,6 @@ export default function Sidebar({
           borderRight: '1px solid var(--border)',
         }}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".note"
-          style={{ display: 'none' }}
-          onChange={handleImportFile}
-        />
-
         {/* Workspace header */}
         <div
           style={{
@@ -165,10 +82,11 @@ export default function Sidebar({
             <span className="badge-pixel gold">Notebook</span>
           </div>
           <button
-            title="Workspace Settings"
+            title="Settings"
             className="icon-btn"
-            style={{ width: 32, height: 32 }}
-            onClick={() => setShowSettings(true)}
+            aria-label="Settings"
+            style={{ width: 32, height: 32, ...(activeNav === 'settings' ? { background: 'var(--surface-lift)', color: 'var(--pixel-yellow)', borderColor: 'var(--border-focus)' } : {}) }}
+            onClick={() => onNav('settings')}
           >
             <Icon name="gear" size={16} />
           </button>
@@ -377,7 +295,7 @@ export default function Sidebar({
             <button
               type="button"
               aria-label={accountUser ? `Account: ${accountUser.email}` : 'Sign in to your account'}
-              onClick={openAccountSettings}
+              onClick={() => onNav('account')}
               style={{
                 width: '100%',
                 display: 'flex',
@@ -385,8 +303,8 @@ export default function Sidebar({
                 gap: 10,
                 padding: '9px 10px',
                 borderRadius: 10,
-                border: '1px solid var(--border)',
-                background: 'var(--surface)',
+                border: `1px solid ${activeNav === 'account' ? 'var(--border-focus)' : 'var(--border)'}`,
+                background: activeNav === 'account' ? 'var(--surface-lift)' : 'var(--surface)',
                 color: 'var(--text)',
                 textAlign: 'left',
                 cursor: 'pointer',
@@ -419,135 +337,6 @@ export default function Sidebar({
         </div>
       </aside>
 
-      {/* Settings Modal */}
-      {showSettings && (
-        <div
-          onClick={() => setShowSettings(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(8, 12, 22, 0.72)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 120,
-          }}
-        >
-          <div
-            className="popover-panel"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: settingsTab === 'ai' || settingsTab === 'account' ? 500 : 400,
-              maxWidth: '92vw',
-              maxHeight: '90vh',
-              padding: 20,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 16,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Icon name="gear" size={18} color="var(--pixel-yellow)" />
-                <span style={{ fontFamily: 'var(--font-pixel)', fontSize: 14 }}>Settings</span>
-              </div>
-              <button className="icon-btn" style={{ width: 28, height: 28 }} onClick={() => setShowSettings(false)}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-              {(['general', 'ai', 'account'] as const).map((tab) => (
-                <button key={tab} className={`btn ${settingsTab === tab ? 'primary' : 'secondary'}`} onClick={() => setSettingsTab(tab)} style={{ padding: '6px 12px', fontSize: 11 }}>
-                  {tab === 'general' ? 'General' : tab === 'ai' ? 'AI' : 'Account'}
-                </button>
-              ))}
-            </div>
-
-            {settingsTab === 'account' ? <AccountSettingsPanel /> : settingsTab === 'ai' ? <AiSettingsPanel /> : <>
-            <div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
-                Default Paper Style
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-                {PAPER_CHOICES.map((opt) => {
-                  const active = defaultPaperStyle === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      onClick={() => setDefaultPaperStyle(opt.id)}
-                      style={{
-                        padding: '8px 6px',
-                        borderRadius: 9,
-                        fontSize: 12,
-                        fontWeight: 700,
-                        background: active ? 'rgba(168, 85, 247, 0.22)' : 'var(--surface)',
-                        border: active ? '1px solid var(--accent)' : '1px solid var(--border)',
-                        color: active ? '#e9d5ff' : 'var(--text-muted)',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '10px 12px',
-                borderRadius: 10,
-                background: 'var(--surface)',
-                border: '1px solid var(--border)',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 700 }}>Retro CRT Scanlines</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Subtle arcade screen overlay</div>
-              </div>
-              <button
-                className={`btn ${scanlines ? 'primary' : ''}`}
-                style={{ padding: '6px 12px', fontSize: 11 }}
-                onClick={() => setScanlines(!scanlines)}
-              >
-                {scanlines ? 'ON' : 'OFF'}
-              </button>
-            </div>
-
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
-                className="btn secondary"
-                style={{ flex: 1 }}
-                onClick={() => {
-                  const input = fileInputRef.current;
-                  if (!input) return;
-                  input.value = '';
-                  input.click();
-                }}
-              >
-                <Icon name="upload" size={14} /> Import .note
-              </button>
-              <button
-                className="btn danger"
-                style={{ flex: 1 }}
-                onClick={() => {
-                  if (window.confirm('Delete ALL notes and folders? This cannot be undone.')) {
-                    clearAllData();
-                    setShowSettings(false);
-                  }
-                }}
-              >
-                <Icon name="trash" size={14} /> Reset Workspace
-              </button>
-            </div>
-            </>}
-          </div>
-        </div>
-      )}
     </>
   );
 }

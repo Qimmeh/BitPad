@@ -4,14 +4,16 @@ import type { Note } from '@/types';
 import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
 import { readAiSettings } from '@/lib/ai-settings';
+import { useAuthUser } from '@/lib/useAuthUser';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 
-export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose }: {
+export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose, onOpenAccount }: {
   note: Note;
   currentPage: number;
   getCanvasDataUrl: () => string | null;
   onClose: () => void;
+  onOpenAccount: () => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [prompt, setPrompt] = useState('');
@@ -19,16 +21,21 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(readAiSettings);
+  const { user, loading, configured } = useAuthUser();
   const actions = [
     { label: 'Summarize note', prompt: 'Summarize the key ideas in this note.' },
     { label: 'Explain current page', prompt: `Explain page ${currentPage + 1} in clear, simple terms.` },
     { label: 'Make a quiz', prompt: 'Create five quiz questions and answers based on this note.' },
-    ...settings.quickActions.map((action) => ({ label: action, prompt: action })),
+    ...(user ? settings.quickActions.map((action) => ({ label: action, prompt: action })) : []),
   ];
 
   const ask = async (text: string) => {
     const question = text.trim();
     if (!question || busy) return;
+    if (!user) {
+      setError('Sign in to your account before using AI.');
+      return;
+    }
     if (!settings.apiKey.trim() || !settings.model.trim()) {
       setError('Add your OpenRouter API key and model in Settings → AI to start a chat.');
       return;
@@ -82,7 +89,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
         <Icon name="sparkle" size={16} color="var(--accent)" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, fontSize: 13 }}>AI Study Buddy</div>
-          <div style={{ color: 'var(--text-muted)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{settings.model}</div>
+          <div style={{ color: 'var(--text-muted)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user ? settings.model : configured ? 'Sign in to use AI' : 'AI unavailable'}</div>
         </div>
         <button className="icon-btn" title="AI settings" aria-label="AI settings" style={{ width: 28, height: 28 }} onClick={() => setShowSettings(true)}><Icon name="gear" size={14} /></button>
         <button className="icon-btn" title="Close AI sidebar" aria-label="Close AI sidebar" style={{ width: 28, height: 28 }} onClick={onClose}><Icon name="close" size={14} /></button>
@@ -90,25 +97,27 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
 
       <div style={{ padding: 12, borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
         <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.6 }}>Quick actions</div>
-        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
+        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy || loading || !user} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {!messages.length && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
+        {!configured && <div role="status" style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>AI requires an account, but account sign-in is not configured in this build.</div>}
+        {configured && !user && !loading && <div style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}><div style={{ fontWeight: 800, fontSize: 13 }}>Sign in to use AI</div><div style={{ margin: '7px 0 12px', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.5 }}>Your AI key and model are only available while you’re signed in.</div><button className="btn primary" onClick={onOpenAccount}>Go to account</button></div>}
+        {!messages.length && user && configured && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
         {messages.map((message, index) => <div key={index} style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)' }}>{message.content}</div>)}
         {busy && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Thinking…</div>}
         {error && <div role="alert" style={{ color: 'var(--coral)', fontSize: 11, lineHeight: 1.5 }}>{error}</div>}
       </div>
 
       <form onSubmit={submit} style={{ padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask about this note…" style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
-        <button className="btn primary" type="submit" disabled={busy || !prompt.trim()} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
+        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={!user || loading || !configured} placeholder={!configured ? 'AI account unavailable' : !user ? 'Sign in to use AI' : 'Ask about this note…'} style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
+        <button className="btn primary" type="submit" disabled={busy || !prompt.trim() || !user || loading || !configured} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
       </form>
 
       {showSettings && <div onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }} style={{ position: 'fixed', inset: 0, zIndex: 180, background: 'rgba(8,12,22,.72)', display: 'grid', placeItems: 'center', padding: 20 }}>
         <div className="popover-panel" onClick={(event) => event.stopPropagation()} style={{ width: 500, maxWidth: '92vw', maxHeight: '90vh', overflowY: 'auto', padding: 18 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}><strong>AI Settings</strong><button className="icon-btn" aria-label="Close AI settings" style={{ width: 28, height: 28 }} onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }}><Icon name="close" size={14} /></button></div>
-          <AiSettingsPanel />
+          <AiSettingsPanel onSignIn={onOpenAccount} />
         </div>
       </div>}
     </aside>
