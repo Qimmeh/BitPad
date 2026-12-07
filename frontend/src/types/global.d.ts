@@ -13,8 +13,10 @@ declare global {
       createNote: (note: any) => Promise<any>;
       saveNote: (note: any) => Promise<any>;
       deleteNote: (id: string) => Promise<any>;
-      notabilityImport: () => void;
-      notabilityExport: () => void;
+      notabilityImport: (buffer: ArrayBuffer) => Promise<{ notes: any[]; folders: any[] }>;
+      notabilityExport: (notes: any[]) => Promise<Uint8Array>;
+      notabilitySaveExport: (payload: { buffer: Uint8Array; filename: string }) => Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
     };
-  };
-}
+  }
+};
+export {};

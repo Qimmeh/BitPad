@@ -42,8 +42,10 @@ const api = {
   maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
   closeWindow: () => ipcRenderer.invoke('window:close'),
   /* Notability import/export */
-  notabilityImport: () => ipcRenderer.invoke('notability:import'),
-  notabilityExport: () => ipcRenderer.invoke('notability:export'),
+  notabilityImport: (buffer: ArrayBuffer) => ipcRenderer.invoke('notability:import', buffer),
+  notabilityExport: (notes: any[]) => ipcRenderer.invoke('notability:export', notes),
+  notabilitySaveExport: (payload: { buffer: Uint8Array; filename: string }) =>
+    ipcRenderer.invoke('notability:saveExport', payload),
 };
 
 contextBridge.exposeInMainWorld('api', api);

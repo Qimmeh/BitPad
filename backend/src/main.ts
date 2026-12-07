@@ -5,7 +5,7 @@
  * Notability-style). Supabase sync runs on startup and on app focus so the
  * notebook travels across devices like iCloud.
  */
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -51,7 +51,7 @@ function createWindow() {
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    title: 'BitPad',
+    title: 'BitPads',
     backgroundColor: '#2A1F2E',
     frame: false,
     show: false,
@@ -184,6 +184,22 @@ ipcMain.handle('notability:export', async (_e, notes: any[]): Promise<Uint8Array
   } catch (err) {
     console.error('[bitpad] Notability export error:', err);
     return new Uint8Array(0);
+  }
+});
+
+ipcMain.handle('notability:saveExport', async (_e, payload: { buffer: ArrayBuffer; filename: string }): Promise<{ ok: boolean; canceled?: boolean; path?: string }> => {
+  try {
+    const result = await dialog.showSaveDialog(mainWindow!, {
+      defaultPath: payload.filename,
+      title: 'Export BitPads note as Notability .note',
+      filters: [{ name: 'Notability note', extensions: ['note'] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+    fs.writeFileSync(result.filePath, Buffer.from(payload.buffer));
+    return { ok: true, path: result.filePath };
+  } catch (err) {
+    console.error('[bitpad] Notability saveExport error:', err);
+    return { ok: false };
   }
 });
 

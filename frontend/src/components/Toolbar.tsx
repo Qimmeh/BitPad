@@ -1,4 +1,5 @@
 /* frontend/src/components/Toolbar.tsx — Pixel toolbar above canvas (fantasy theme) */
+import { useCallback, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { PALETTE } from '@/types';
 
@@ -10,7 +11,60 @@ export default function Toolbar() {
     setErasing,
     isErasing,
     clearStrokes,
+    addNote,
+    setStrokes,
+    activeNoteId,
+    notes,
   } = useAppStore();
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  const handleImport = useCallback(async () => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }, []);
+
+  const handleImportFile = useCallback(
+    async (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      if (!file || !file.name.toLowerCase().endsWith('.note')) return;
+      setImporting(true);
+      try {
+        const buffer = await file.arrayBuffer();
+        const { notes: imported } = await window.api?.notabilityImport?.(buffer);
+        for (const note of imported ?? []) {
+          addNote({ title: note.title || 'Imported from Notability' });
+          setStrokes(note.strokes ?? []);
+        }
+      } catch (err) {
+        console.error('[bitpad] import failed:', err);
+      } finally {
+        setImporting(false);
+      }
+    },
+    [addNote, setStrokes],
+  );
+
+  const handleExport = useCallback(async () => {
+    if (!activeNoteId) return;
+    const note = notes.find((n) => n.id === activeNoteId);
+    if (!note) return;
+    setExporting(true);
+    try {
+      const zip = await window.api?.notabilityExport?.([note]);
+      if (!zip || zip.length === 0) return;
+      const filename = `${(note.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.note`;
+      await window.api?.notabilitySaveExport?.({ buffer: zip, filename });
+    } catch (err) {
+      console.error('[bitpad] export failed:', err);
+    } finally {
+      setExporting(false);
+    }
+  }, [activeNoteId, notes]);
 
   return (
     <header
@@ -25,7 +79,14 @@ export default function Toolbar() {
         flexShrink: 0,
       }}
     >
-      <div style={{ fontWeight: 800, letterSpacing: 1, color: 'var(--pixel-yellow)', fontSize: 13, fontFamily: 'Courier New, monospace' }}>BitPad</div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".note"
+        style={{ display: 'none' }}
+        onChange={handleImportFile}
+      />
+      <div style={{ fontWeight: 800, letterSpacing: 1, color: 'var(--pixel-yellow)', fontSize: 13, fontFamily: 'Courier New, monospace' }}>BitPads</div>
       <div style={{ width: 1, height: 24, background: 'var(--border)' }} />
 
       <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-muted)' }}>
@@ -89,45 +150,43 @@ export default function Toolbar() {
         Clear
       </button>
 
-      {/* Notability import/export buttons */}
-      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+      {/* Notability import/export */}
+      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
         <button
-          onClick={() => {
-            // Trigger Notability import via IPC
-            // @ts-ignore
-            window.api?.notabilityImport?.();
-          }}
-          title="Import Notability"
-          style={ {
-            padding: "6px 10px",
+          onClick={handleImport}
+          disabled={importing}
+          title="Import Notability .note"
+          style={{
+            padding: '6px 10px',
             borderRadius: 4,
-            background: "transparent",
-            color: "#A855F7",
+            background: 'transparent',
+            color: importing ? '#6B4A8A' : '#A855F7',
             fontSize: 11,
             fontWeight: 800,
-            fontFamily: "Courier New, monospace",
-            border: "2px solid #A855F7",
-          }}>
-          ↺
+            fontFamily: 'Courier New, monospace',
+            border: `2px solid ${importing ? '#6B4A8A' : '#A855F7'}`,
+            opacity: importing ? 0.6 : 1,
+          }}
+        >
+          ↺ Import
         </button>
         <button
-          onClick={() => {
-            // Trigger Notability export via IPC
-            // @ts-ignore
-            window.api?.notabilityExport?.();
-          }}
-          title="Export Notability"
-          style={ {
-            padding: "6px 10px",
+          onClick={handleExport}
+          disabled={exporting || !activeNoteId}
+          title="Export to Notability .note"
+          style={{
+            padding: '6px 10px',
             borderRadius: 4,
-            background: "transparent",
-            color: "#A855F7",
+            background: 'transparent',
+            color: exporting ? '#6B4A8A' : '#A855F7',
             fontSize: 11,
             fontWeight: 800,
-            fontFamily: "Courier New, monospace",
-            border: "2px solid #A855F7",
-          }}>
-          ⤓
+            fontFamily: 'Courier New, monospace',
+            border: `2px solid ${exporting || !activeNoteId ? '#6B4A8A' : '#A855F7'}`,
+            opacity: (exporting || !activeNoteId) ? 0.5 : 1,
+          }}
+        >
+          ⤓ Export
         </button>
       </div>
       <div style={{ flex: 1 }}></div>

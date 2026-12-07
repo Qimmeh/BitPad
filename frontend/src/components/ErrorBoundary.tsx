@@ -42,7 +42,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             padding: 24,
           }}
         >
-          <div style={{ fontSize: 24, fontWeight: 800 }}>BitPad encountered an error</div>
+          <div style={{ fontSize: 24, fontWeight: 800 }}>BitPads encountered an error</div>
           <div style={{ fontSize: 14, color: '#B9A8B8', maxWidth: 500, textAlign: 'center' }}>
             {this.state.error?.message ?? 'Unknown error'}
           </div>

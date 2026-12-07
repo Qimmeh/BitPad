@@ -68,7 +68,7 @@ export default function ToolKit() {
           B
         </div>
         <div style={{ fontWeight: 800, letterSpacing: 0.5, fontSize: 14, fontFamily: 'Courier New, monospace', color: 'var(--text)' }}>
-          BitPad
+          BitPads
         </div>
       </div>
 

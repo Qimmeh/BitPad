@@ -28,7 +28,7 @@ export default function TitleBar() {
     <header style={titleBarStyle} className="title-bar-drag">
       {/* Title area — draggable */}
       <div className="title-bar-drag">
-        BitPad
+        BitPads
       </div>
 
       {/* Button group — right-aligned */}

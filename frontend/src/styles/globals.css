@@ -296,7 +296,12 @@ button {
 }
 
 /* Scanline effect */
-.scanlines {
+.scanlines::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
   background: linear-gradient(
     to bottom,
     rgba(255,255,255,0),
@@ -305,4 +310,5 @@ button {
     rgba(0,0,0,0.15)
   );
   background-size: 100% 4px;
+  opacity: 0.3;
 }

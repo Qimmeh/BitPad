@@ -1,6 +1,6 @@
 {
   "appId": "com.qimmeh.bitpad",
-  "productName": "BitPad",
+  "productName": "BitPads",
   "directories": {
     "output": "release",
     "app": "dist"

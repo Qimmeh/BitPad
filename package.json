@@ -1,6 +1,6 @@
 {
   "name": "bitpad",
-  "productName": "BitPad",
+  "productName": "BitPads",
   "version": "1.0.0",
   "description": "Local-first pixel-art notes app — Notability-style cross-platform drawing notebook with Supabase sync.",
   "main": "dist/backend/main.js",

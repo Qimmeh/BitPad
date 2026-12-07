@@ -175,7 +175,7 @@ export default function App() {
   /* ---------- render ---------- */
 
   if (initError) {
-    return <ErrorScreen title="BitPad failed to start" message={initError} />;
+    return <ErrorScreen title="BitPads failed to start" message={initError} />;
   }
 
   if (isLoading || !initialized) {
@@ -193,7 +193,7 @@ export default function App() {
           fontFamily: 'var(--font-pixel)',
         }}
       >
-        BitPad
+        BitPads
       </div>
     );
   }

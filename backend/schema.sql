@@ -1,5 +1,5 @@
 # Supabase schema — run once in the Supabase SQL Editor.
-# This is the cloud sync layer (iCloud equivalent) for BitPad.
+# This is the cloud sync layer (iCloud equivalent) for BitPads.
 
 CREATE TABLE IF NOT EXISTS notes (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
