@@ -1,7 +1,5 @@
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 
-GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-
 const PAGE_WIDTH = 794;
 const PAGE_HEIGHT = 1123;
 const MAX_PAGES = 80;
