@@ -165,7 +165,7 @@ ipcMain.handle('notes:delete', async (_e, id: string) => {
 
 /* ---------- IPC: Notability import/export ---------- */
 
-import { decodeNoteFile, encodeNoteFile } from '@/shared/notability';
+import { decodeNoteFile, encodeNoteFile } from '../../shared/src/notability';
 
 ipcMain.handle('notability:import', async (_e, buffer: ArrayBuffer): Promise<{ notes: any[]; folders: any[] }> => {
   try {

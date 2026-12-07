@@ -6,14 +6,18 @@
     "lib": ["ES2022"],
     "strict": true,
     "outDir": "dist/backend",
-    "rootDir": "backend/src",
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./frontend/src/*"],
+      "shared/*": ["./shared/src/*"]
+    }
   },
-  "include": ["backend/src/**/*"],
+  "include": ["backend/src/**/*", "shared/src/**/*"],
   "exclude": ["node_modules", "dist", "frontend"]
 }

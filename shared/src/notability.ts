@@ -38,12 +38,12 @@ export function decodeNoteFile(
 // a proper ZIP with binary Apple property list containing stroke data
 export function encodeNoteFile(
   _notes: Array<{ id: string; title: string; strokes: any[] }>
-): ArrayBuffer {
+): Uint8Array {
   // _notes are BitPad notes to export to .note format - stub implementation
   // Full implementation would:
   // 1. Convert BitPad strokes to 32-bit float XY pairs
   // 2. Create base64-encoded data
   // 3. Build Apple binary property list (Session.plist)
   // 4. ZIP with proper directory structure (Session.plist, metadata.plist, etc.)
-  return new ArrayBuffer(0);
+  return new Uint8Array(0);
 }
