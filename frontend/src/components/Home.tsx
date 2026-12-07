@@ -1,4 +1,4 @@
-/* frontend/src/components/Home.tsx — Codédex-styled dashboard home. */
+/* frontend/src/components/Home.tsx — BitPads study workspace home. */
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
@@ -162,54 +162,70 @@ export default function Home({
         onChange={handleImportFile}
       />
 
-      {/* Codédex-style Hero Banner */}
+      {/* Welcome banner */}
       <div
         className="card"
         style={{
-          padding: '26px 28px',
-          marginBottom: 28,
-          background:
-            'radial-gradient(circle at top right, rgba(168, 85, 247, 0.2), transparent 55%), linear-gradient(135deg, #161f33 0%, #1b253b 100%)',
+          position: 'relative',
+          isolation: 'isolate',
+          overflow: 'hidden',
+          padding: 'clamp(22px, 3vw, 36px)',
+          marginBottom: 30,
+          minHeight: 205,
+          background: 'radial-gradient(ellipse at 88% 20%, rgba(130, 111, 245, 0.2), transparent 38%), linear-gradient(125deg, #171e31 0%, #202844 58%, #26314d 100%)',
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 20,
+          gap: 24,
+          border: '1px solid rgba(175, 166, 255, 0.16)',
+          boxShadow: '0 18px 50px rgba(3, 7, 18, 0.16)',
         }}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', gap: 13, maxWidth: 560 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexWrap: 'wrap' }}>
             <span className="badge-pixel gold">{dateStr}</span>
-            <span className="badge-pixel mint">{notes.length} Notes</span>
+            <span style={{ color: 'rgba(235, 239, 255, 0.56)', fontSize: 12 }}>Your study space</span>
           </div>
           <h1
             style={{
               fontFamily: 'var(--font-pixel)',
-              fontSize: 22,
-              letterSpacing: 0.5,
+              fontSize: 'clamp(19px, 2vw, 25px)',
+              lineHeight: 1.55,
+              letterSpacing: 0.2,
               color: 'var(--text)',
             }}
           >
-            Ready to sketch & study?
+            A little space to think.
           </h1>
-          <p style={{ fontSize: 14, color: 'var(--text-muted)', maxWidth: 480 }}>
-            Local-first infinite notebook with multi-page A4 ink, vector shapes, and Notability import/export.
+          <p style={{ fontSize: 14, lineHeight: 1.65, color: '#b4bfd4', maxWidth: 450 }}>
+            Gather your course material, make it your own, and keep every good idea close by.
           </p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 3 }}>
+            <button className="btn primary" onClick={() => onCreateNote()} style={{ padding: '11px 17px', fontSize: 13, boxShadow: '0 5px 18px rgba(230, 190, 87, 0.14)' }}>
+              <Icon name="plus" size={15} /> Start a note
+            </button>
+            <button onClick={handleImport} style={{ padding: '10px 13px', fontSize: 13, fontWeight: 700, color: '#e0e5f3', border: '1px solid rgba(210, 219, 244, 0.2)', borderRadius: 10, background: 'rgba(255,255,255,0.045)' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Icon name="upload" size={15} /> Bring in a file</span>
+            </button>
+          </div>
         </div>
-
-        <button className="btn primary" onClick={() => onCreateNote()} style={{ padding: '12px 20px', fontSize: 13 }}>
-          <Icon name="plus" size={15} /> New Notebook
-        </button>
+        <img src="./bitpad-mascot.svg" alt="BitPads AI, a pixel art notebook character with a friendly face" style={{ width: 'clamp(120px, 18vw, 190px)', height: 'auto', margin: '0 5% 0 auto', filter: 'drop-shadow(0 14px 18px rgba(8, 10, 27, 0.34))' }} />
       </div>
 
       {/* Quick Actions */}
-      <div className="section-header">Quick Start</div>
+      <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div>
+          <div className="section-header" style={{ margin: 0 }}>Make something</div>
+          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>Start fresh or pick up your course files</div>
+        </div>
+      </div>
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))',
           gap: 14,
-          marginBottom: 32,
+          marginBottom: 34,
         }}
       >
         {quickActions.map((a) => (
@@ -218,21 +234,22 @@ export default function Home({
             className="card"
             onClick={a.onClick}
             style={{
-              padding: 16,
+              padding: 15,
               minWidth: 0,
               display: 'flex',
               alignItems: 'center',
-              gap: 14,
+              gap: 13,
               textAlign: 'left',
+              transition: 'transform 140ms ease, border-color 140ms ease, background 140ms ease',
             }}
           >
             <div
               style={{
-                width: 42,
-                height: 42,
-                borderRadius: 11,
-                background: 'var(--bg-elevated)',
-                border: `1px solid ${a.color}`,
+                width: 44,
+                height: 44,
+                borderRadius: 13,
+                background: `${a.color}14`,
+                border: `1px solid ${a.color}55`,
                 color: a.color,
                 display: 'flex',
                 alignItems: 'center',
@@ -244,16 +261,17 @@ export default function Home({
             </div>
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{a.label}</div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{a.subtitle}</div>
+              <div style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--text-muted)', marginTop: 4 }}>{a.subtitle}</div>
             </div>
           </button>
         ))}
       </div>
 
       {/* Recent Notes */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-        <div className="section-header" style={{ margin: 0 }}>
-          Recent Notes
+      <div style={{ display: 'flex', alignItems: 'end', justifyContent: 'space-between', marginBottom: 13 }}>
+        <div>
+          <div className="section-header" style={{ margin: 0 }}>Your recent notes</div>
+          <div style={{ fontSize: 12, color: 'var(--text-dim)', marginTop: 4 }}>{notes.length ? 'Pick up where you left off' : 'Your latest work will show up here'}</div>
         </div>
         {notes.length > 0 && (
           <button
@@ -269,7 +287,7 @@ export default function Home({
         <div
           className="card"
           style={{
-            padding: '44px 24px',
+            padding: '46px 24px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -277,10 +295,10 @@ export default function Home({
             textAlign: 'center',
           }}
         >
-          <Icon name="note" size={34} color="var(--text-dim)" />
-          <div style={{ fontSize: 16, fontWeight: 700 }}>No notes yet</div>
-          <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 320 }}>
-            Click “New Notebook” above to open your first multi-page A4 canvas.
+          <img src="./bitpad-mascot.svg" alt="" aria-hidden="true" style={{ width: 76, height: 76, opacity: 0.9 }} />
+          <div style={{ fontSize: 16, fontWeight: 700 }}>Your first page is waiting</div>
+          <div style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--text-muted)', maxWidth: 330 }}>
+            Start with a blank page or bring in a course file to annotate it here.
           </div>
         </div>
       ) : (

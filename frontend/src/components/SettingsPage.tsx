@@ -33,6 +33,8 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
   const { user, loading, configured } = useAuthUser();
   const scanlines = useAppStore((s) => s.scanlines);
   const setScanlines = useAppStore((s) => s.setScanlines);
+  const penMode = useAppStore((s) => s.penMode);
+  const setPenMode = useAppStore((s) => s.setPenMode);
   const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
   const setDefaultPaperStyle = useAppStore((s) => s.setDefaultPaperStyle);
   const clearAllData = useAppStore((s) => s.clearAllData);
@@ -103,6 +105,10 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
         <div style={{ ...row, marginTop: 14 }}>
           <div><strong>Retro CRT scanlines</strong><div style={muted}>Subtle arcade screen overlay</div></div>
           <button className={`btn ${scanlines ? 'primary' : 'secondary'}`} onClick={() => setScanlines(!scanlines)}>{scanlines ? 'ON' : 'OFF'}</button>
+        </div>
+        <div style={{ ...row, marginTop: 10 }}>
+          <div><strong>Pen Mode</strong><div style={muted}>Stylus draws; finger gestures scroll pages</div></div>
+          <button className={`btn ${penMode ? 'primary' : 'secondary'}`} aria-pressed={penMode} onClick={() => setPenMode(!penMode)}>{penMode ? 'ON' : 'OFF'}</button>
         </div>
         <div style={{ ...row, marginTop: 10 }}>
           <div><strong>Import course files</strong><div style={muted}>PDFs, images, DOCX, PPTX, XLSX, text, and Notability notes · 8 MB max · 80 pages</div></div>

@@ -10,6 +10,7 @@ import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
 
 const SCANLINES_KEY = 'bitpad.scanlines';
+const PEN_MODE_KEY = 'bitpad.penMode';
 const PAPER_KEY = 'bitpad.defaultPaper';
 
 function loadBoolPref(key: string, fallback: boolean): boolean {
@@ -78,6 +79,8 @@ interface AppState {
   togglePagesSidebar: () => void;
   scanlines: boolean;
   setScanlines: (enabled: boolean) => void;
+  penMode: boolean;
+  setPenMode: (enabled: boolean) => void;
   defaultPaperStyle: PaperStyle;
   setDefaultPaperStyle: (style: PaperStyle) => void;
 
@@ -156,6 +159,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       /* ignore */
     }
     set({ scanlines: enabled });
+  },
+
+  penMode: loadBoolPref(PEN_MODE_KEY, false),
+  setPenMode: (enabled) => {
+    try {
+      window.localStorage.setItem(PEN_MODE_KEY, String(enabled));
+    } catch {
+      /* ignore */
+    }
+    set({ penMode: enabled });
   },
 
   defaultPaperStyle: loadPaperPref(),

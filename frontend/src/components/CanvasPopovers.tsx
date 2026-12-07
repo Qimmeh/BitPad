@@ -79,10 +79,12 @@ export function MoreOptionsPopover({
   folders,
   paperStyle,
   scanlines,
+  penMode,
   onRename,
   onMoveFolder,
   onChangePaper,
   onToggleScanlines,
+  onTogglePenMode,
   onImportNoteFile,
   onExportNote,
   onClearAll,
@@ -92,10 +94,12 @@ export function MoreOptionsPopover({
   folders: Folder[];
   paperStyle: PaperStyle;
   scanlines: boolean;
+  penMode: boolean;
   onRename: (title: string) => void;
   onMoveFolder: (folderId: string | null) => void;
   onChangePaper: (style: PaperStyle) => void;
   onToggleScanlines: () => void;
+  onTogglePenMode: () => void;
   onImportNoteFile: () => void;
   onExportNote: () => void;
   onClearAll: () => void;
@@ -219,6 +223,13 @@ export function MoreOptionsPopover({
           <span style={{ flex: 1 }}>CRT Scanlines</span>
           <span className={`badge-pixel ${scanlines ? 'mint' : ''}`}>
             {scanlines ? 'ON' : 'OFF'}
+          </span>
+        </button>
+        <button className="menu-item" onClick={onTogglePenMode} aria-pressed={penMode} title="Stylus draws; fingers scroll and move images">
+          <Icon name="pen" size={16} color={penMode ? 'var(--mint)' : 'var(--text-muted)'} />
+          <span style={{ flex: 1 }}>Pen Mode</span>
+          <span className={`badge-pixel ${penMode ? 'mint' : ''}`}>
+            {penMode ? 'ON' : 'OFF'}
           </span>
         </button>
       </div>
@@ -400,7 +411,7 @@ export function AiAssistantPopover({
             color: '#d8b4fe',
           }}
         >
-          <Icon name="sparkle" size={15} />
+          <img src="./bitpad-mascot.svg" alt="" aria-hidden="true" style={{ width: 26, height: 26, borderRadius: 7 }} />
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 12, color: 'var(--text)' }}>

@@ -23,6 +23,16 @@ export type Stroke = {
   style: 'uniform' | 'pressure' | 'dashed' | 'dotted';
 };
 
+export type NoteImage = {
+  id: string;
+  name: string;
+  dataUrl: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
 /* Folder — a real container for notes (not a note whose title starts with
  * "Folder"). Stored as its own JSON file so the hierarchy survives restarts. */
 export type Folder = {
@@ -45,6 +55,7 @@ export type Note = {
   pageCount?: number;
   attachment?: { name: string; type: string; dataUrl: string };
   pageBackgrounds?: string[];
+  images?: NoteImage[];
 };
 
 /* A4 page geometry at 96 CSS px per inch (210 × 297 mm). The canvas is laid

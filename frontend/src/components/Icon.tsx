@@ -38,7 +38,8 @@ export type IconName =
   | 'fit'
   | 'sparkles'
   | 'text'
-  | 'plus-circle';
+  | 'plus-circle'
+  | 'image';
 
 const PATHS: Record<IconName, string> = {
   home: 'M3 10.5 12 3l9 7.5M5.5 9.5V21h13V9.5',
@@ -78,6 +79,7 @@ const PATHS: Record<IconName, string> = {
   fit: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
   text: 'M4 7V5h12v2M10 5v14M7 19h6M16 12h6M19 12v7',
   'plus-circle': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 8v8M8 12h8',
+  image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
 };
 
 export default function Icon({

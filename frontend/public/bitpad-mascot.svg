@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="bg" x1="56" y1="24" x2="452" y2="496" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#282842"/><stop offset="1" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="leftPage" x1="116" y1="180" x2="252" y2="372" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF4D8"/><stop offset="1" stop-color="#E8D9B8"/>
+    </linearGradient>
+    <linearGradient id="rightPage" x1="252" y1="195" x2="393" y2="350" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D3C7FF"/><stop offset="1" stop-color="#9C8BE9"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="252" r="190" fill="#A395F0" opacity=".07"/>
+  <path d="m98 164 147-54 172 59-148 55-171-60Z" fill="#E8E0CF" stroke="#24263A" stroke-width="13" stroke-linejoin="bevel"/>
+  <path d="m269 224 148-55v169l-148 56V224Z" fill="#796CC3" stroke="#24263A" stroke-width="13" stroke-linejoin="bevel"/>
+  <path d="m98 164 171 60v170L98 333V164Z" fill="#B9A9ED" stroke="#24263A" stroke-width="13" stroke-linejoin="bevel"/>
+  <path d="m115 177 137 49v148l-137-48V177Z" fill="url(#leftPage)" stroke="#655C86" stroke-width="5" stroke-linejoin="bevel"/>
+  <path d="m269 226 132-49v150l-132 50V226Z" fill="url(#rightPage)" stroke="#514775" stroke-width="5" stroke-linejoin="bevel"/>
+  <path d="m252 222 17 4v151l-17 6V222Z" fill="#D2BD82" stroke="#514775" stroke-width="4" stroke-linejoin="bevel"/>
+
+  <!-- little pixel face on the right page -->
+  <path d="m288 248 94-35v91l-94 35v-91Z" fill="#64D9D1" stroke="#2C3850" stroke-width="8" stroke-linejoin="bevel"/>
+  <path d="m304 260 13-5v13l-13 5v-13ZM351 243l13-5v13l-13 5v-13Z" fill="#26314A"/>
+  <path d="m318 299 13-5v8l-13 5v-8ZM331 294l13-5v8l-13 5v-8ZM344 289l13-5v8l-13 5v-8Z" fill="#26314A"/>
+  <path d="m281 338 27-10M281 350l42-16M352 314l37-14" stroke="#F8F0D8" stroke-width="5" opacity=".85"/>
+
+  <!-- page lines, tabs and playful book feet -->
+  <path d="m130 215 92 32M130 234l70 25M130 253l85 30M130 272l52 18M130 300l88 31" stroke="#C7B795" stroke-width="5"/>
+  <path d="m334 117 40-15 22 20v63l-22-12v-39l-18 7-22-10v-14Z" fill="#F17972" stroke="#24263A" stroke-width="9" stroke-linejoin="bevel"/>
+  <path d="M122 337v30l29 10v-30l-29-10ZM359 368v27l29-11v-27l-29 11Z" fill="#F4C665" stroke="#24263A" stroke-width="9" stroke-linejoin="bevel"/>
+  <path d="M175 379v19l37 13v-20l-37-12ZM309 398v20l38-14v-20l-38 14Z" fill="#9D8BEB" stroke="#24263A" stroke-width="9" stroke-linejoin="bevel"/>
+  <path d="m420 230 15 5v73l-15-5v-73Z" fill="#8DE0D8" stroke="#24263A" stroke-width="8" stroke-linejoin="bevel"/>
+  <path d="m431 223 12 4-8 11-15-5 11-10Z" fill="#FFE39A" stroke="#24263A" stroke-width="6" stroke-linejoin="bevel"/>
+  <path d="m79 126 8-17 8 17 17 8-17 8-8 17-8-17-17-8 17-8ZM423 111l6-12 6 12 12 6-12 6-6 12-6-12-12-6 12-6Z" fill="#F6D783"/>
+  <rect x="91" y="367" width="9" height="9" fill="#68DED4"/><rect x="413" y="353" width="9" height="9" fill="#F17972"/>
+</svg>

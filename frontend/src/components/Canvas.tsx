@@ -1,7 +1,7 @@
 /* frontend/src/components/Canvas.tsx — Codédex-styled multi-page infinite-scroll drawing canvas. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import type { PaperStyle, ShapeKind, Stroke } from '@/types';
+import type { NoteImage, PaperStyle, ShapeKind, Stroke } from '@/types';
 import { A4 } from '@/types';
 import { cloneStrokes, createStroke, newStrokeId, strokeBounds } from '@/lib/strokes';
 import { decodeNoteFile } from '@/lib/notability-import';
@@ -71,15 +71,43 @@ function buildShapePoints(kind: ShapeKind, a: PagePoint, b: PagePoint): PagePoin
   return [a, b, head1, b, head2];
 }
 
+function isNearlyStraight(points: PagePoint[]): boolean {
+  if (points.length < 2) return false;
+  const first = points[0];
+  const last = points[points.length - 1];
+  const length = Math.hypot(last.x - first.x, last.y - first.y);
+  if (length < 36) return false;
+  const maxDeviation = Math.max(8, length * 0.045);
+  return points.every((point) => {
+    const distance = Math.abs((last.y - first.y) * point.x - (last.x - first.x) * point.y + last.x * first.y - last.y * first.x) / length;
+    return distance <= maxDeviation;
+  });
+}
+
 export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; onOpenAccount: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const backgroundImagesRef = useRef(new Map<string, HTMLImageElement>());
   const [, setBackgroundRevision] = useState(0);
 
   const activeStrokeRef = useRef<Stroke | null>(null);
+  const imageDragRef = useRef<{
+    id: string;
+    mode: 'move' | 'resize';
+    start: PagePoint;
+    original: NoteImage;
+    draft: NoteImage;
+    changed: boolean;
+  } | null>(null);
+  const selectedImageRef = useRef<string | null>(null);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const straightenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const straightLineStartRef = useRef<PagePoint | null>(null);
+  const straightLineArmedRef = useRef(false);
+  const straightLineSnappedRef = useRef(false);
   const shapeStartRef = useRef<PagePoint | null>(null);
   const drawingRef = useRef(false);
   const erasedChangedRef = useRef(false);
@@ -114,6 +142,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const historyLength = useAppStore((s) => s.history.length);
   const showPagesSidebar = useAppStore((s) => s.showPagesSidebar);
   const scanlines = useAppStore((s) => s.scanlines);
+  const penMode = useAppStore((s) => s.penMode);
   const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
 
   const pushHistory = useAppStore((s) => s.pushHistory);
@@ -131,6 +160,12 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const togglePagesSidebar = useAppStore((s) => s.togglePagesSidebar);
   const setShowPagesSidebar = useAppStore((s) => s.setShowPagesSidebar);
   const setScanlines = useAppStore((s) => s.setScanlines);
+  const setPenMode = useAppStore((s) => s.setPenMode);
+
+  const setSelectedImage = useCallback((id: string | null) => {
+    selectedImageRef.current = id;
+    setSelectedImageId(id);
+  }, []);
 
   const activeNote = useMemo(
     () => notes.find((n) => n.id === activeNoteId) ?? null,
@@ -138,6 +173,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   );
   useEffect(() => {
     backgroundImagesRef.current.clear();
+    setSelectedImage(null);
   }, [activeNoteId]);
   const noteStrokes = activeNote?.strokes ?? [];
   const paperStyle: PaperStyle = activeNote?.paperStyle ?? defaultPaperStyle;
@@ -429,9 +465,43 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       ctx.fillText(`PAGE ${i + 1}`, 16, pageY + PAGE_H - 14);
     }
 
+    /* Pasted images sit above the paper and below ink. */
+    const draggedImage = imageDragRef.current;
+    const noteImages = (activeNote?.images ?? []).map((image) =>
+      draggedImage?.id === image.id ? draggedImage.draft : image
+    );
+    for (const imageItem of noteImages) {
+      if (imageItem.y + imageItem.height < visTop || imageItem.y > visBottom) continue;
+      let image = backgroundImagesRef.current.get(imageItem.dataUrl);
+      if (!image) {
+        image = new Image();
+        backgroundImagesRef.current.set(imageItem.dataUrl, image);
+        image.onload = () => setBackgroundRevision((revision) => revision + 1);
+        image.src = imageItem.dataUrl;
+      }
+      if (image.complete && image.naturalWidth > 0) {
+        ctx.drawImage(image, imageItem.x, imageItem.y, imageItem.width, imageItem.height);
+      }
+    }
+
     /* Strokes */
     for (const s of activeStrokes()) {
       paintStroke(ctx, s);
+    }
+
+    /* Selected image frame and resize handle. */
+    const selectedImage = noteImages.find((image) => image.id === selectedImageId);
+    if (selectedImage) {
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2 / scale;
+      ctx.setLineDash([7 / scale, 4 / scale]);
+      ctx.strokeRect(selectedImage.x, selectedImage.y, selectedImage.width, selectedImage.height);
+      ctx.setLineDash([]);
+      const handleSize = 12 / scale;
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(selectedImage.x + selectedImage.width - handleSize / 2, selectedImage.y + selectedImage.height - handleSize / 2, handleSize, handleSize);
+      ctx.restore();
     }
 
     /* Active lasso loop */
@@ -476,7 +546,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     }
 
     ctx.restore();
-  }, [activeStrokes, activeNote?.pageBackgrounds, layout, pageCount, paperStyle, selectedStrokeIds, tool, setBackgroundRevision]);
+  }, [activeStrokes, activeNote?.pageBackgrounds, activeNote?.images, layout, pageCount, paperStyle, selectedStrokeIds, selectedImageId, tool, setBackgroundRevision]);
 
   /* ---------- sizing & scroll tracking ---------- */
 
@@ -522,10 +592,10 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     };
   }, [draw]);
 
-  /* Redraw whenever strokes, historyIndex, pageCount, zoom, or selection changes */
+  /* Redraw whenever note ink, images, page count, zoom, or selection changes */
   useEffect(() => {
     draw();
-  }, [draw, activeNoteId, noteStrokes, historyIndex, pageCount, zoom, paperStyle, selectedStrokeIds]);
+  }, [draw, activeNoteId, noteStrokes, historyIndex, pageCount, zoom, paperStyle, selectedStrokeIds, selectedImageId]);
 
   const handleScroll = useCallback(() => {
     const box = boxRef.current;
@@ -667,6 +737,14 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     draw();
   }, [activeStrokes, setStrokes, setSelectedStrokeIds, pushHistory, draw]);
 
+  const deleteSelectedImage = useCallback(() => {
+    if (!activeNoteId || !selectedImageId) return;
+    const images = useAppStore.getState().notes.find((note) => note.id === activeNoteId)?.images ?? [];
+    updateNote(activeNoteId, { images: images.filter((image) => image.id !== selectedImageId) });
+    setSelectedImage(null);
+    showToast('Image removed');
+  }, [activeNoteId, selectedImageId, setSelectedImage, showToast, updateNote]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -688,6 +766,9 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       } else if ((mod && e.key.toLowerCase() === 'y') || (mod && e.shiftKey && e.key.toLowerCase() === 'z')) {
         e.preventDefault();
         handleRedoClick();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedImageId) {
+        e.preventDefault();
+        deleteSelectedImage();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeIds.length > 0) {
         e.preventDefault();
         deleteSelection();
@@ -698,7 +779,80 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndoClick, handleRedoClick, deleteSelection, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom]);
+  }, [handleUndoClick, handleRedoClick, deleteSelection, deleteSelectedImage, selectedImageId, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom]);
+
+  const addImageFile = useCallback(async (file: File) => {
+    if (!file.type.startsWith('image/') || !activeNoteId) return;
+    try {
+      const source = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not read image'));
+        reader.onerror = () => reject(reader.error ?? new Error('Could not read image'));
+        reader.readAsDataURL(file);
+      });
+      const bitmap = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('This image could not be opened'));
+        image.src = source;
+      });
+      const maxPixels = 1800;
+      const factor = Math.min(1, maxPixels / Math.max(bitmap.naturalWidth, bitmap.naturalHeight));
+      const scaled = document.createElement('canvas');
+      scaled.width = Math.max(1, Math.round(bitmap.naturalWidth * factor));
+      scaled.height = Math.max(1, Math.round(bitmap.naturalHeight * factor));
+      const scaledContext = scaled.getContext('2d');
+      if (!scaledContext) throw new Error('Could not prepare image');
+      scaledContext.drawImage(bitmap, 0, 0, scaled.width, scaled.height);
+      let hasTransparency = false;
+      const pixels = scaledContext.getImageData(0, 0, scaled.width, scaled.height).data;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] < 255) { hasTransparency = true; break; }
+      }
+      const dataUrl = scaled.toDataURL(hasTransparency ? 'image/png' : 'image/jpeg', 0.86);
+      const center = boxRef.current
+        ? (() => { const r = boxRef.current!.getBoundingClientRect(); return toPage(r.left + r.width / 2, r.top + r.height / 2); })()
+        : { x: PAGE_W / 2, y: currentPage * PITCH + PAGE_H / 2, page: currentPage };
+      const fit = Math.min(1, (PAGE_W * 0.82) / bitmap.naturalWidth, (PAGE_H * 0.58) / bitmap.naturalHeight);
+      const width = Math.max(1, bitmap.naturalWidth * fit);
+      const height = Math.max(1, bitmap.naturalHeight * fit);
+      const pageTop = center.page * PITCH;
+      const image: NoteImage = {
+        id: newStrokeId(), name: file.name || 'Pasted image', dataUrl,
+        x: Math.max(0, Math.min(PAGE_W - width, center.x - width / 2)),
+        y: pageTop + Math.max(0, Math.min(PAGE_H - height, center.y - pageTop - height / 2)),
+        width: Math.min(PAGE_W, width), height: Math.min(PAGE_H, height),
+      };
+      const latest = useAppStore.getState().notes.find((note) => note.id === activeNoteId);
+      updateNote(activeNoteId, { images: [...(latest?.images ?? []), image] });
+      setSelectedStrokeIds([]);
+      setSelectedImage(image.id);
+      showToast('Image added · drag to move, corner to resize');
+    } catch (error) {
+      console.error('[Canvas] image insert failed:', error);
+      showToast('Could not add that image');
+    }
+  }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
+
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+      const imageFile = Array.from(event.clipboardData?.items ?? [])
+        .find((item) => item.kind === 'file' && item.type.startsWith('image/'))?.getAsFile();
+      if (!imageFile) return;
+      event.preventDefault();
+      void addImageFile(imageFile);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addImageFile]);
+
+  const imageAtPoint = useCallback((p: PagePoint) => {
+    const id = useAppStore.getState().activeNoteId;
+    const images = useAppStore.getState().notes.find((note) => note.id === id)?.images ?? [];
+    return [...images].reverse().find((image) => p.x >= image.x && p.x <= image.x + image.width && p.y >= image.y && p.y <= image.y + image.height) ?? null;
+  }, []);
 
   /* ---------- pointer drawing / erasing / lasso / shapes / hand ---------- */
 
@@ -763,6 +917,25 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         return;
       }
 
+      const pointerType = 'pointerType' in e ? e.pointerType : 'mouse';
+      if (pointerType !== 'pen') {
+        const image = imageAtPoint(p);
+        if (image) {
+          const { scale } = layout();
+          const handle = 18 / scale;
+          const selected = selectedImageRef.current === image.id;
+          const mode = selected && p.x >= image.x + image.width - handle && p.y >= image.y + image.height - handle ? 'resize' : 'move';
+          drawingRef.current = true;
+          if ('pointerId' in e && 'currentTarget' in e) e.currentTarget.setPointerCapture(e.pointerId);
+          setSelectedStrokeIds([]);
+          setSelectedImage(image.id);
+          imageDragRef.current = { id: image.id, mode, start: { x: p.x, y: p.y }, original: { ...image }, draft: { ...image }, changed: false };
+          draw();
+          return;
+        }
+        setSelectedImage(null);
+      }
+
       if (!inPage(p)) {
         return;
       }
@@ -805,16 +978,36 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       const stroke = createStroke(penColor, width, [{ x: p.x, y: p.y }], strokeStyle);
       activeStrokeRef.current = stroke;
       useAppStore.getState().addStroke(stroke);
+      if (pointerType === 'pen') {
+        straightLineStartRef.current = { x: p.x, y: p.y };
+        straightLineArmedRef.current = false;
+        straightLineSnappedRef.current = false;
+        if (straightenTimerRef.current) clearTimeout(straightenTimerRef.current);
+        straightenTimerRef.current = setTimeout(() => {
+          const current = activeStrokeRef.current;
+          if (!current) return;
+          const movement = Math.hypot(current.points[current.points.length - 1].x - current.points[0].x, current.points[current.points.length - 1].y - current.points[0].y);
+          if (current.points.length === 1 || (current.points.length <= 2 && movement < 36)) straightLineArmedRef.current = true;
+          else if (isNearlyStraight(current.points)) {
+            current.points = [current.points[0], current.points[current.points.length - 1]];
+            straightLineSnappedRef.current = true;
+            straightLineArmedRef.current = false;
+            useAppStore.getState().replaceStroke(current.id, { ...current });
+            draw();
+          }
+        }, 560);
+      }
       draw();
     },
-    [draw, eraseAt, inPage, penColor, penWidth, selectionBounds, setSelectedStrokeIds, strokeStyle, toPage, tool]
+    [draw, eraseAt, imageAtPoint, inPage, layout, penColor, penWidth, selectionBounds, setSelectedImage, setSelectedStrokeIds, strokeStyle, toPage, tool]
   );
 
   const moveStroke = useCallback(
     (e: CanvasInputEvent) => {
       if (!drawingRef.current) return;
 
-      if (tool === 'hand' && panRef.current) {
+      const handPointer = !('pointerType' in e) || e.pointerType === 'touch' || e.pointerType === 'mouse';
+      if ((tool === 'hand' || (penMode && handPointer)) && panRef.current) {
         const box = boxRef.current;
         if (!box) return;
         const dx = e.clientX - panRef.current.startX;
@@ -831,6 +1024,34 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         targetIsCanvas ? nativeEvent.offsetY : e.clientY,
         targetIsCanvas
       );
+
+      const imageDrag = imageDragRef.current;
+      if (imageDrag) {
+        const original = imageDrag.original;
+        const pageTop = Math.floor(original.y / PITCH) * PITCH;
+        let draft: NoteImage;
+        if (imageDrag.mode === 'move') {
+          draft = {
+            ...original,
+            x: Math.max(0, Math.min(PAGE_W - original.width, original.x + p.x - imageDrag.start.x)),
+            y: pageTop + Math.max(0, Math.min(PAGE_H - original.height, original.y - pageTop + p.y - imageDrag.start.y)),
+          };
+        } else {
+          const ratio = original.width / original.height;
+          const dx = p.x - imageDrag.start.x;
+          const dy = p.y - imageDrag.start.y;
+          const width = Math.max(64, Math.min(PAGE_W - original.x, PAGE_H * ratio, original.width + (Math.abs(dx) >= Math.abs(dy * ratio) ? dx : dy * ratio)));
+          draft = { ...original, width, height: width / ratio };
+          if (draft.height > PAGE_H - (original.y - pageTop)) {
+            draft.height = PAGE_H - (original.y - pageTop);
+            draft.width = draft.height * ratio;
+          }
+        }
+        imageDrag.draft = draft;
+        imageDrag.changed = Math.abs(draft.x - original.x) > 0.1 || Math.abs(draft.y - original.y) > 0.1 || Math.abs(draft.width - original.width) > 0.1;
+        draw();
+        return;
+      }
 
       if (tool === 'lasso') {
         if (lassoDragRef.current) {
@@ -870,25 +1091,65 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       }
 
       if (!activeStrokeRef.current) return;
+      const penPointer = 'pointerType' in e && e.pointerType === 'pen';
       const pts = activeStrokeRef.current.points;
       const last = pts[pts.length - 1];
       if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.8) return;
-      pts.push({ x: p.x, y: p.y });
+      if (penPointer && straightLineSnappedRef.current && straightLineStartRef.current) {
+        activeStrokeRef.current.points = [straightLineStartRef.current, { x: p.x, y: p.y }];
+      } else if (penPointer && straightLineArmedRef.current && straightLineStartRef.current) {
+        activeStrokeRef.current.points = [straightLineStartRef.current, { x: p.x, y: p.y }];
+        straightLineArmedRef.current = false;
+        straightLineSnappedRef.current = true;
+      } else {
+        pts.push({ x: p.x, y: p.y });
+      }
+      if (penPointer && !straightLineSnappedRef.current) {
+        if (straightenTimerRef.current) clearTimeout(straightenTimerRef.current);
+        straightenTimerRef.current = setTimeout(() => {
+          const current = activeStrokeRef.current;
+          if (current && isNearlyStraight(current.points)) {
+            current.points = [current.points[0], current.points[current.points.length - 1]];
+            straightLineSnappedRef.current = true;
+            useAppStore.getState().replaceStroke(current.id, { ...current });
+            draw();
+          }
+        }, 560);
+      }
       useAppStore.getState().replaceStroke(activeStrokeRef.current.id, {
         ...activeStrokeRef.current,
       });
       draw();
     },
-    [activeStrokes, draw, eraseAt, shapeKind, toPage, tool]
+    [activeStrokes, draw, eraseAt, penMode, shapeKind, toPage, tool]
   );
 
   const endStroke = useCallback(() => {
     if (!drawingRef.current) return;
     drawingRef.current = false;
 
-    if (tool === 'hand') {
+    if (tool === 'hand' || panRef.current) {
       panRef.current = null;
       return;
+    }
+
+    if (imageDragRef.current) {
+      const drag = imageDragRef.current;
+      imageDragRef.current = null;
+      if (drag.changed && activeNoteId) {
+        const images = useAppStore.getState().notes.find((note) => note.id === activeNoteId)?.images ?? [];
+        updateNote(activeNoteId, { images: images.map((image) => image.id === drag.id ? drag.draft : image) });
+      }
+      draw();
+      return;
+    }
+
+    if (tool === 'pen' || tool === 'pencil' || tool === 'highlighter') {
+      if (straightenTimerRef.current) clearTimeout(straightenTimerRef.current);
+      straightenTimerRef.current = null;
+      straightLineStartRef.current = null;
+      straightLineArmedRef.current = false;
+      straightLineSnappedRef.current = false;
     }
 
     if (tool === 'lasso') {
@@ -938,7 +1199,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     pushHistory(activeStrokes());
     maybeAddPage();
     draw();
-  }, [activeStrokes, draw, maybeAddPage, pushHistory, setSelectedStrokeIds, tool]);
+  }, [activeNoteId, activeStrokes, draw, maybeAddPage, pushHistory, setSelectedImage, tool, updateNote]);
 
   useEffect(() => {
     const onMouseMove = (event: MouseEvent) => {
@@ -993,6 +1254,16 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         if (image.naturalWidth > 0) ctx.drawImage(image, 0, py, PAGE_W, PAGE_H);
       } else paintPaperPattern(ctx, py, 1);
     }
+    for (const noteImage of activeNote?.images ?? []) {
+      let image = backgroundImagesRef.current.get(noteImage.dataUrl);
+      if (!image) {
+        image = new Image();
+        backgroundImagesRef.current.set(noteImage.dataUrl, image);
+        image.src = noteImage.dataUrl;
+      }
+      if (!image.complete && 'decode' in image) await image.decode().catch(() => undefined);
+      if (image.naturalWidth > 0) ctx.drawImage(image, noteImage.x, noteImage.y, noteImage.width, noteImage.height);
+    }
     for (const s of activeStrokes()) {
       paintStroke(ctx, s);
     }
@@ -1028,7 +1299,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const exportJson = () => {
     if (!activeNote) return;
     const data = new Blob(
-      [JSON.stringify({ title: activeNote.title, paperStyle, pageCount, strokes: activeNote.strokes }, null, 2)],
+      [JSON.stringify({ title: activeNote.title, paperStyle, pageCount, strokes: activeNote.strokes, images: activeNote.images ?? [] }, null, 2)],
       { type: 'application/json' }
     );
     const link = document.createElement('a');
@@ -1111,6 +1382,10 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const next = activeStrokes().filter((s) => !s.points.some((p) => p.y >= top && p.y <= bottom));
     setStrokes(next);
     pushHistory(next);
+    if (activeNoteId) {
+      const images = activeNote?.images ?? [];
+      updateNote(activeNoteId, { images: images.filter((image) => Math.floor(image.y / PITCH) !== pageIdx) });
+    }
     showToast(`Cleared Page ${pageIdx + 1}`);
   };
 
@@ -1128,7 +1403,14 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     setStrokes(next);
     pushHistory(next);
     setPageCount(nextPages);
-    if (activeNoteId) updateNote(activeNoteId, { pageCount: nextPages });
+    if (activeNoteId) {
+      const images = (activeNote?.images ?? []).flatMap((image) => {
+        const imagePage = Math.floor(image.y / PITCH);
+        if (imagePage === pageIdx) return [];
+        return [{ ...image, y: image.y > bottom ? image.y - PITCH : image.y }];
+      });
+      updateNote(activeNoteId, { pageCount: nextPages, images });
+    }
     showToast(`Deleted Page ${pageIdx + 1}`);
   };
 
@@ -1143,6 +1425,17 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         accept=".note,.pdf,image/*,.docx,.pptx,.xlsx,.txt,.rtf,.md,.html,.csv"
         style={{ display: 'none' }}
         onChange={handleImportFile}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void addImageFile(file);
+          event.target.value = '';
+        }}
       />
 
       {/* Main canvas area */}
@@ -1232,6 +1525,25 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               {activeNote?.title || 'Untitled Note'}
             </button>
           )}
+          <button
+            className="icon-btn"
+            title="Insert image · or paste an image with Ctrl+V"
+            aria-label="Insert image"
+            style={{ width: 30, height: 30, flexShrink: 0 }}
+            onClick={() => imageInputRef.current?.click()}
+          >
+            <Icon name="image" size={15} />
+          </button>
+          <button
+            className="icon-btn"
+            title="Remove selected image · Delete"
+            aria-label="Remove selected image"
+            disabled={!selectedImageId}
+            style={{ width: 30, height: 30, flexShrink: 0, opacity: selectedImageId ? 1 : 0.45 }}
+            onClick={deleteSelectedImage}
+          >
+            <Icon name="trash" size={15} />
+          </button>
         </div>
 
         {/* Top-right: Undo · Redo · Share · More (⋯) · AI · Pages */}
@@ -1271,8 +1583,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
             <Icon name="redo" size={16} />
           </button>
 
-          <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
-
           {/* 3. Share */}
           <button
             onClick={() => setOpenPopover((p) => (p === 'share' ? null : 'share'))}
@@ -1301,13 +1611,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               setShowAiSidebar((open) => !open);
             }}
             className={`icon-btn ${showAiSidebar ? 'active' : ''}`}
-            title="BitPads AI Study Buddy"
+            title="BitPads AI Study Companion"
             aria-label="AI"
             style={{
               color: showAiSidebar ? '#facc15' : '#d8b4fe',
             }}
           >
-            <Icon name="sparkle" size={16} />
+            <img src="./bitpad-mascot.svg" alt="" aria-hidden="true" style={{ width: 20, height: 20, borderRadius: 6 }} />
           </button>
 
           {/* 6. Pages right sidebar toggle */}
@@ -1342,6 +1652,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
             folders={folders}
             paperStyle={paperStyle}
             scanlines={scanlines}
+            penMode={penMode}
+            onTogglePenMode={() => setPenMode(!penMode)}
             onRename={(title) => updateNote(activeNote.id, { title })}
             onMoveFolder={(folderId) => moveNoteToFolder(activeNote.id, folderId)}
             onChangePaper={(style) => {
@@ -1436,7 +1748,24 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               className="no-drag"
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse') return;
+                if (!event.isPrimary) return;
                 event.preventDefault();
+                if (penMode && event.pointerType === 'touch') {
+                  const point = toPage(event.clientX, event.clientY);
+                  if (tool !== 'hand' && imageAtPoint(point)) {
+                    startStroke(event);
+                    return;
+                  }
+                  drawingRef.current = true;
+                  panRef.current = {
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    scrollLeft: boxRef.current?.scrollLeft ?? 0,
+                    scrollTop: boxRef.current?.scrollTop ?? 0,
+                  };
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  return;
+                }
                 startStroke(event);
               }}
               onPointerMove={(event) => { if (event.pointerType !== 'mouse') moveStroke(event); }}
@@ -1444,6 +1773,21 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               onPointerCancel={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
               onMouseDown={(event) => {
                 event.preventDefault();
+                if (penMode) {
+                  const point = toPage(event.clientX, event.clientY);
+                  if (tool !== 'hand' && imageAtPoint(point)) {
+                    startStroke(event);
+                    return;
+                  }
+                  drawingRef.current = true;
+                  panRef.current = {
+                    startX: event.clientX,
+                    startY: event.clientY,
+                    scrollLeft: boxRef.current?.scrollLeft ?? 0,
+                    scrollTop: boxRef.current?.scrollTop ?? 0,
+                  };
+                  return;
+                }
                 startStroke(event);
               }}
               style={{

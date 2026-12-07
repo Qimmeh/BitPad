@@ -1,4 +1,4 @@
-/* frontend/src/components/TitleBar.tsx — Custom frameless title bar (Codédex midnight arcade style). */
+/* frontend/src/components/TitleBar.tsx — Custom frameless title bar. */
 import Icon from '@/components/Icon';
 
 export default function TitleBar({
@@ -28,26 +28,9 @@ export default function TitleBar({
         zIndex: 80,
       }}
     >
-      {/* Left: Codédex-style pixel logo */}
+      {/* Left: BitPads mascot and wordmark */}
       <div className="title-bar-drag" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        <div
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 6,
-            background: 'linear-gradient(135deg, var(--pixel-yellow), #f59e0b)',
-            borderBottom: '2px solid var(--pixel-yellow-shadow)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontFamily: 'var(--font-pixel)',
-            fontSize: 12,
-            fontWeight: 700,
-            color: '#0f1523',
-          }}
-        >
-          B
-        </div>
+        <img src="./bitpad-mascot.svg" alt="" aria-hidden="true" style={{ width: 25, height: 25, borderRadius: 7 }} />
         <span
           style={{
             fontFamily: 'var(--font-pixel)',

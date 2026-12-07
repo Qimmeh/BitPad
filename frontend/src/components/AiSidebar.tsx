@@ -85,10 +85,10 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
 
   return (
     <aside className="no-drag" onMouseDown={(event) => event.stopPropagation()} style={{ width: 320, maxWidth: '42vw', minWidth: 260, flexShrink: 0, height: '100%', background: 'var(--bg-elevated)', borderLeft: '1px solid var(--border)', display: 'flex', flexDirection: 'column', zIndex: 56 }}>
-      <header style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
-        <Icon name="sparkle" size={16} color="var(--accent)" />
+      <header style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 9 }}>
+        <img src="./bitpad-mascot.svg" alt="" aria-hidden="true" style={{ width: 32, height: 32, borderRadius: 9, border: '1px solid var(--border-focus)' }} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 13 }}>AI Study Buddy</div>
+          <div style={{ fontWeight: 800, fontSize: 13 }}>BitPads AI</div>
           <div style={{ color: 'var(--text-muted)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user ? settings.model : configured ? 'Sign in to use AI' : 'AI unavailable'}</div>
         </div>
         <button className="icon-btn" title="AI settings" aria-label="AI settings" style={{ width: 28, height: 28 }} onClick={() => setShowSettings(true)}><Icon name="gear" size={14} /></button>
