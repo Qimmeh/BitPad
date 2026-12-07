@@ -1,19 +1,62 @@
-# Supabase schema — run once in the Supabase SQL Editor.
-# This is the cloud sync layer (iCloud equivalent) for BitPads.
+-- Run in Supabase SQL Editor. Legacy anonymous rows are retained in a locked archive.
+do $$ begin
+  if to_regclass('public.notes') is not null and not exists (
+    select 1 from information_schema.columns where table_schema='public' and table_name='notes' and column_name='owner_id'
+  ) then
+    alter table public.notes rename to notes_legacy_unowned;
+    alter table public.notes_legacy_unowned enable row level security;
+    revoke all on public.notes_legacy_unowned from anon, authenticated, public;
+  end if;
+  if to_regclass('public.folders') is not null and not exists (
+    select 1 from information_schema.columns where table_schema='public' and table_name='folders' and column_name='owner_id'
+  ) then
+    alter table public.folders rename to folders_legacy_unowned;
+    alter table public.folders_legacy_unowned enable row level security;
+    revoke all on public.folders_legacy_unowned from anon, authenticated, public;
+  end if;
+end $$;
 
-CREATE TABLE IF NOT EXISTS notes (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  title TEXT NOT NULL DEFAULT 'Untitled',
-  strokes JSONB NOT NULL DEFAULT '[]'::jsonb,
-  updated_at TIMESTAMP DEFAULT now(),
-  created_at TIMESTAMP DEFAULT now()
+-- Every active sync row belongs to exactly one authenticated user.
+create table if not exists public.folders (
+  id text not null,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null default 'Untitled Folder',
+  color text not null default '#FFD700',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (owner_id, id)
 );
 
--- Anon RLS policies so the browser/Electron can POST/GET without a session.
--- (For production, replace with authenticated user policies.)
-CREATE POLICY "Allow anon insert" ON notes FOR INSERT TO anon WITH CHECK (true);
-CREATE POLICY "Allow anon select" ON notes FOR ALL TO anon USING (true);
-CREATE POLICY "Allow anon update" ON notes FOR UPDATE TO anon USING (true);
+create table if not exists public.notes (
+  id text not null,
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  title text not null default 'Untitled',
+  strokes jsonb not null default '[]'::jsonb,
+  texts jsonb not null default '[]'::jsonb,
+  folder_id text,
+  paper_style text,
+  page_count integer,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (owner_id, id)
+);
 
--- Helpful index for sync ordering
-CREATE INDEX IF NOT EXISTS idx_notes_updated_at ON notes(updated_at DESC);
+alter table public.notes enable row level security;
+alter table public.folders enable row level security;
+revoke all on public.notes, public.folders from anon, public;
+grant select, insert, update, delete on public.notes, public.folders to authenticated;
+
+drop policy if exists "Users manage their own notes" on public.notes;
+create policy "Users manage their own notes" on public.notes
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "Users manage their own folders" on public.folders;
+create policy "Users manage their own folders" on public.folders
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
+create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
+create index if not exists folders_owner_updated_idx on public.folders(owner_id, updated_at desc);

@@ -16,6 +16,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "pako": "^3.0.3",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

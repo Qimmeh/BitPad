@@ -1,67 +1,64 @@
 /// <reference types="vite/client" />
-/* frontend/src/lib/supabase.ts — cloud sync layer (iCloud equivalent).
- *
- * Mirrors local notes to Supabase so the same notebook is available across
- * devices. Local writes are authoritative; sync reconciles on app focus and
- * on explicit save.
- */
-import type { Note } from '@/types';
+import { createClient } from '@supabase/supabase-js';
+import type { Folder, Note } from '@/types';
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? '';
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+const url = import.meta.env.VITE_SUPABASE_URL ?? '';
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
 
-function headers() {
-  return {
-    apikey: SUPABASE_ANON_KEY,
-    Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-    'Content-Type': 'application/json',
-    Prefer: 'return=representation',
-  };
+export const supabase = url && key ? createClient(url, key, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+}) : null;
+
+export async function requestEmailSignInLink(email: string) {
+  if (!supabase) throw new Error('Account sync is not configured yet.');
+  const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: window.location.origin } });
+  if (error) throw error;
 }
 
-export const supabase = {
-  /** Push every local note to Supabase (upsert by id). */
-  async pushNotes(notes: Note[]) {
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
-    for (const note of notes) {
-      await fetch(`${SUPABASE_URL}/rest/v1/notes?id=eq.${note.id}`, {
-        method: 'PATCH',
-        headers: headers(),
-        body: JSON.stringify({
-          title: note.title,
-          strokes: JSON.stringify(note.strokes),
-          updated_at: new Date(note.updatedAt).toISOString(),
-        }),
-      }).catch(() => {
-        fetch(`${SUPABASE_URL}/rest/v1/notes`, {
-          method: 'POST',
-          headers: headers(),
-          body: JSON.stringify({
-            id: note.id,
-            title: note.title,
-            strokes: JSON.stringify(note.strokes),
-            updated_at: new Date(note.updatedAt).toISOString(),
-          }),
-        }).catch(() => {});
+export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[]) {
+  if (!supabase) return;
+  const [remoteNotes, remoteFolders] = await Promise.all([
+    supabase.from('notes').select('*').eq('owner_id', ownerId),
+    supabase.from('folders').select('*').eq('owner_id', ownerId),
+  ]);
+  if (remoteNotes.error) throw remoteNotes.error;
+  if (remoteFolders.error) throw remoteFolders.error;
+
+  const toMs = (value: unknown) => typeof value === 'number' ? value : Date.parse(String(value ?? '')) || 0;
+  const noteMap = new Map(notes.map((note) => [note.id, note]));
+  const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
+  for (const row of remoteFolders.data ?? []) {
+    const local = folderMap.get(row.id);
+    if (!local || toMs(row.updated_at) > (local.updatedAt ?? local.createdAt)) {
+      folderMap.set(row.id, { id: row.id, title: row.title, color: row.color, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at) });
+    }
+  }
+  for (const row of remoteNotes.data ?? []) {
+    const local = noteMap.get(row.id);
+    if (!local || toMs(row.updated_at) > (local.updatedAt ?? local.createdAt)) {
+      noteMap.set(row.id, {
+        id: row.id, title: row.title, strokes: row.strokes ?? [], texts: row.texts ?? [],
+        folderId: row.folder_id ?? null, paperStyle: row.paper_style ?? undefined,
+        pageCount: row.page_count ?? undefined, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at),
       });
     }
-  },
-
-  /** Pull all notes from Supabase. */
-  async pullNotes(): Promise<Note[]> {
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return [];
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/notes?select=*&order=updated_at.desc`,
-      { headers: headers() },
-    );
-    if (!res.ok) return [];
-    const rows = await res.json();
-    return rows.map((r: any) => ({
-      id: r.id,
-      title: r.title || 'Untitled',
-      strokes: typeof r.strokes === 'string' ? JSON.parse(r.strokes) : (r.strokes ?? []),
-      updatedAt: new Date(r.updated_at).getTime(),
-      createdAt: new Date(r.created_at ?? r.updated_at).getTime(),
-    }));
-  },
-};
+  }
+  const mergedNotes = [...noteMap.values()];
+  const mergedFolders = [...folderMap.values()];
+  if (mergedFolders.length) {
+    const { error } = await supabase.from('folders').upsert(mergedFolders.map((f) => ({
+      id: f.id, owner_id: ownerId, title: f.title, color: f.color,
+      created_at: new Date(f.createdAt).toISOString(), updated_at: new Date(f.updatedAt ?? f.createdAt).toISOString(),
+    })));
+    if (error) throw error;
+  }
+  if (mergedNotes.length) {
+    const { error } = await supabase.from('notes').upsert(mergedNotes.map((n) => ({
+      id: n.id, owner_id: ownerId, title: n.title, strokes: n.strokes ?? [], texts: n.texts ?? [],
+      folder_id: n.folderId ?? null, paper_style: n.paperStyle ?? null, page_count: n.pageCount ?? null,
+      created_at: new Date(n.createdAt).toISOString(), updated_at: new Date(n.updatedAt).toISOString(),
+    })));
+    if (error) throw error;
+  }
+  return { notes: mergedNotes, folders: mergedFolders };
+}

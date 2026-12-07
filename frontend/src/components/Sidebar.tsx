@@ -5,6 +5,7 @@ import { decodeNoteFile } from '@/lib/notability-import';
 import { db } from '@/lib/db';
 import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
+import AccountSettingsPanel from '@/components/AccountSettingsPanel';
 import type { IconName } from '@/components/Icon';
 import type { Folder, Note, PaperStyle } from '@/types';
 
@@ -46,7 +47,7 @@ export default function Sidebar({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'general' | 'ai'>('general');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'ai' | 'account'>('general');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -378,7 +379,7 @@ export default function Sidebar({
             className="popover-panel"
             onClick={(e) => e.stopPropagation()}
             style={{
-              width: settingsTab === 'ai' ? 500 : 400,
+              width: settingsTab === 'ai' || settingsTab === 'account' ? 500 : 400,
               maxWidth: '92vw',
               maxHeight: '90vh',
               padding: 20,
@@ -398,14 +399,14 @@ export default function Sidebar({
             </div>
 
             <div style={{ display: 'flex', gap: 6, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-              {(['general', 'ai'] as const).map((tab) => (
+              {(['general', 'ai', 'account'] as const).map((tab) => (
                 <button key={tab} className={`btn ${settingsTab === tab ? 'primary' : 'secondary'}`} onClick={() => setSettingsTab(tab)} style={{ padding: '6px 12px', fontSize: 11 }}>
-                  {tab === 'general' ? 'General' : 'AI'}
+                  {tab === 'general' ? 'General' : tab === 'ai' ? 'AI' : 'Account'}
                 </button>
               ))}
             </div>
 
-            {settingsTab === 'ai' ? <AiSettingsPanel /> : <>
+            {settingsTab === 'account' ? <AccountSettingsPanel /> : settingsTab === 'ai' ? <AiSettingsPanel /> : <>
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8 }}>
                 Default Paper Style

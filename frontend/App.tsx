@@ -10,6 +10,7 @@ import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
 import type { Folder, Note, PaperStyle } from '@/types';
+import { supabase, syncWorkspace } from '@/lib/supabase';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery';
 
@@ -35,6 +36,7 @@ export default function App() {
   const [appZoomNotice, setAppZoomNotice] = useState<string | null>(null);
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
+  const cloudSyncing = useRef(false);
 
   const setZoom = (factor: number) => {
     const next = Math.max(0.5, Math.min(2, Number(factor.toFixed(3))));
@@ -138,6 +140,75 @@ export default function App() {
       mounted = false;
     };
   }, [setFolders, setLoading, setNotes, setActiveFolder, setActiveNote, initHistory]);
+
+  /* ---------- account sync: local files remain usable and authoritative offline ---------- */
+  useEffect(() => {
+    if (!initialized || !supabase) return;
+    let disposed = false;
+    let currentOwnerId: string | null = null;
+    let storeTimer: ReturnType<typeof setTimeout> | null = null;
+    const sync = async (ownerId: string) => {
+      if (disposed || cloudSyncing.current || !navigator.onLine) return;
+      const ownerKey = 'bitpads-cloud-owner-v1';
+      const previousOwner = localStorage.getItem(ownerKey);
+      // A device workspace is linked to its first account to avoid uploading another person's notes.
+      if (previousOwner && previousOwner !== ownerId) {
+        console.warn('[bitpad] Local workspace is linked to a different account; cloud sync skipped.');
+        return;
+      }
+      localStorage.setItem(ownerKey, ownerId);
+      cloudSyncing.current = true;
+      try {
+        const [noteRows, folderRows] = await Promise.all([db.listNotes(), db.listFolders()]);
+        const localNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
+        const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
+        const merged = await syncWorkspace(ownerId, localNotes, localFolders);
+        if (!merged || disposed) return;
+        await Promise.all([
+          ...merged.notes.map((note) => db.saveNote(note)),
+          ...merged.folders.map((folder) => db.saveFolder(folder)),
+        ]);
+        if (!disposed) {
+          setNotes(merged.notes);
+          setFolders(merged.folders);
+        }
+      } catch (error) {
+        console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
+      } finally {
+        cloudSyncing.current = false;
+      }
+    };
+    const schedule = (id: string) => { currentOwnerId = id; void sync(id); };
+    void supabase.auth.getUser().then(({ data }) => { if (data.user) schedule(data.user.id); });
+    const { data: auth } = supabase.auth.onAuthStateChange((_event, session) => {
+      currentOwnerId = session?.user.id ?? null;
+      if (currentOwnerId) void sync(currentOwnerId);
+    });
+    const unsubscribeStore = useAppStore.subscribe((state, previous) => {
+      if (!currentOwnerId || cloudSyncing.current) return;
+      const signature = (s: typeof state) => [
+        ...s.notes.map((n) => `${n.id}:${n.updatedAt}`),
+        ...s.folders.map((f) => `${f.id}:${f.updatedAt}`),
+      ].join('|');
+      if (signature(state) === signature(previous)) return;
+      if (storeTimer) clearTimeout(storeTimer);
+      storeTimer = setTimeout(() => { if (currentOwnerId) void sync(currentOwnerId); }, 900);
+    });
+    const refresh = async () => {
+      const { data } = await supabase!.auth.getUser();
+      if (data.user) schedule(data.user.id);
+    };
+    window.addEventListener('online', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      if (storeTimer) clearTimeout(storeTimer);
+      unsubscribeStore();
+      auth.subscription.unsubscribe();
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [initialized, setNotes, setFolders]);
 
   /* ---------- autosave the active note (debounced 500ms) ---------- */
   useEffect(() => {

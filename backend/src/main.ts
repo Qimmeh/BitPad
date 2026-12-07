@@ -1,9 +1,8 @@
 /* backend/src/main.ts — Electron main process.
  *
  * Window lifecycle + local-first note persistence. Notes are stored as
- * individual JSON files under the app's userData directory (offline-first,
- * Notability-style). Supabase sync runs on startup and on app focus so the
- * notebook travels across devices like iCloud.
+ * individual JSON files under the app's userData directory. Authenticated
+ * cloud sync is handled in the renderer so Supabase RLS sees the user session.
  */
 import { app, BrowserWindow, dialog, ipcMain } from 'electron';
 import fs from 'node:fs';
@@ -11,8 +10,6 @@ import path from 'node:path';
 
 const NOTES_DIR = path.join(app.getPath('userData'), 'notes');
 const FOLDERS_DIR = path.join(app.getPath('userData'), 'folders');
-const SUPABASE_URL = process.env.VITE_SUPABASE_URL ?? '';
-const SUPABASE_ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ?? '';
 
 function ensureNotesDir() {
   if (!fs.existsSync(NOTES_DIR)) fs.mkdirSync(NOTES_DIR, { recursive: true });
@@ -28,19 +25,6 @@ function notePath(id: string) {
 
 function folderPath(id: string) {
   return path.join(FOLDERS_DIR, `${id}.json`);
-}
-
-async function sbfetch(input: string, init: RequestInit = {}) {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) throw new Error('supabase not configured');
-  return fetch(`${SUPABASE_URL}${input}`, {
-    headers: {
-      apikey: SUPABASE_ANON_KEY,
-      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
-    ...init,
-  });
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -92,12 +76,10 @@ app.whenReady().then(async () => {
   ensureNotesDir();
   ensureFoldersDir();
   createWindow();
-  await syncFromCloud();
 });
 
-app.on('activate', async () => {
+app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  await syncFromCloud();
 });
 
 app.on('window-all-closed', () => {
@@ -149,8 +131,6 @@ ipcMain.handle('notes:save', async (_e, note: any) => {
   ensureNotesDir();
   const full = { ...note, updatedAt: Date.now() };
   fs.writeFileSync(notePath(note.id), JSON.stringify(full, null, 2));
-  /* fire-and-forget cloud push */
-  void pushNotes([full]);
   return { ok: true };
 });
 
@@ -251,70 +231,6 @@ ipcMain.handle('folders:delete', async (_e, id: string) => {
   }
   return { ok: true };
 });
-
-/* ---------- Cloud sync (iCloud equivalent) ---------- */
-
-async function pushNotes(notes: any[]) {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
-  for (const note of notes) {
-    try {
-      await sbfetch(`/rest/v1/notes?id=eq.${note.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          title: note.title,
-          strokes: JSON.stringify(note.strokes),
-          updated_at: new Date(note.updatedAt).toISOString(),
-        }),
-      });
-    } catch {
-      try {
-        await sbfetch('/rest/v1/notes', {
-          method: 'POST',
-          body: JSON.stringify({
-            id: note.id,
-            title: note.title,
-            strokes: JSON.stringify(note.strokes),
-            updated_at: new Date(note.updatedAt).toISOString(),
-          }),
-        });
-      } catch {
-        /* best-effort sync */
-      }
-    }
-  }
-}
-
-async function pullNotes(): Promise<any[]> {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return [];
-  try {
-    const res = await sbfetch('/rest/v1/notes?select=*&order=updated_at.desc');
-    if (!res.ok) return [];
-    return (await res.json()) as any[];
-  } catch {
-    return [];
-  }
-}
-
-async function syncFromCloud() {
-  try {
-    const cloudNotes = await pullNotes();
-    if (!cloudNotes.length) return;
-    ensureNotesDir();
-    const existing = new Set(
-      fs.readdirSync(NOTES_DIR).filter((f) => f.endsWith('.json')).map((f) => f.replace('.json', '')),
-    );
-    let wrote = 0;
-    for (const note of cloudNotes) {
-      if (!existing.has(note.id)) {
-        fs.writeFileSync(notePath(note.id), JSON.stringify(note, null, 2));
-        wrote++;
-      }
-    }
-    if (wrote) console.log(`[bitpad] synced ${wrote} note(s) from cloud`);
-  } catch {
-    /* best-effort sync; ignore failures */
-  }
-}
 
 /* ---------- IPC: window controls ---------- */
 
