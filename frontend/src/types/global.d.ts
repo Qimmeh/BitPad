@@ -1,6 +1,7 @@
 declare global {
   interface Window {
     api: {
+      setAppZoom?: (factor: number) => void;
       minimizeWindow: () => void;
       maximizeWindow: () => void;
       closeWindow: () => void;

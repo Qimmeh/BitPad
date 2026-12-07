@@ -1,11 +1,4 @@
-/* frontend/src/components/NotesList.tsx — All Notes browser.
- *
- * Two modes:
- *   • activeFolderId === null → every note, grouped by folder (Unfiled first)
- *   • activeFolderId === <id> → just that folder's notes
- * Cards show a live A4 thumbnail of the note's strokes, and can be moved
- * between folders or deleted without opening them.
- */
+/* frontend/src/components/NotesList.tsx — All Notes & Folder browser (Codédex style). */
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useAppStore } from '@/store/useAppStore';
@@ -16,7 +9,7 @@ import Icon from '@/components/Icon';
 
 const GRID: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: 'repeat(auto-fill, 240px)',
+  gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))',
   gap: 18,
 };
 
@@ -39,7 +32,6 @@ export default function NotesList({
   const moveNoteToFolder = useAppStore((s) => s.moveNoteToFolder);
   const deleteNote = useAppStore((s) => s.deleteNote);
 
-  /* Strokes for cards are loaded lazily from storage (only ids in memory). */
   const [previews, setPreviews] = useState<Record<string, Stroke[]>>({});
 
   useEffect(() => {
@@ -78,8 +70,8 @@ export default function NotesList({
     folderId: string | null,
     onHeader?: () => void
   ) => (
-    <section key={key} style={{ marginBottom: 36 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+    <section key={key} style={{ marginBottom: 32 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
         <div
           className="section-header"
           style={{ margin: 0, cursor: onHeader ? 'pointer' : 'default' }}
@@ -91,9 +83,9 @@ export default function NotesList({
         <button
           className="btn"
           onClick={() => onNewNote(folderId)}
-          style={{ padding: '5px 10px', fontSize: 10 }}
+          style={{ padding: '6px 12px', fontSize: 12 }}
         >
-          + Note
+          <Icon name="plus" size={13} /> Note
         </button>
       </div>
       <div style={GRID}>
@@ -105,9 +97,9 @@ export default function NotesList({
             folders={folders}
             folder={folders.find((f) => f.id === note.folderId) ?? null}
             onOpen={() => onNoteSelect(note.id)}
-            onMove={(folderId) => moveNoteToFolder(note.id, folderId)}
+            onMove={(targetFolderId) => moveNoteToFolder(note.id, targetFolderId)}
             onDelete={() => {
-              if (window.confirm(`Delete "${note.title || 'Untitled'}"?`)) deleteNote(note.id);
+              if (window.confirm(`Delete "${note.title || 'Untitled Note'}"?`)) deleteNote(note.id);
             }}
           />
         ))}
@@ -117,49 +109,59 @@ export default function NotesList({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
-      <div style={{ flex: 1, overflowY: 'auto', padding: '28px 40px 48px' }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginBottom: 24 }}>
-          <h1 style={{ fontSize: 26, fontWeight: 800, letterSpacing: -0.5 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '28px 36px 48px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24, flexWrap: 'wrap' }}>
+          <h1
+            style={{
+              fontFamily: 'var(--font-pixel)',
+              fontSize: 22,
+              letterSpacing: 0.4,
+            }}
+          >
             {folder ? folder.title : 'All Notes'}
           </h1>
-          <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+          <span className="badge-pixel">
             {shown.length} {shown.length === 1 ? 'note' : 'notes'}
           </span>
+          <div style={{ flex: 1 }} />
           {folder && (
             <button
               className="btn"
               onClick={() => onOpenFolder(null)}
-              style={{ marginLeft: 'auto', padding: '6px 12px', fontSize: 11 }}
+              style={{ padding: '7px 12px', fontSize: 12 }}
             >
-              Show all notes
+              Show all folders
             </button>
           )}
+          <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)}>
+            <Icon name="plus" size={14} /> New Note
+          </button>
         </div>
 
         {shown.length === 0 ? (
           <div
+            className="card"
             style={{
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
               gap: 12,
-              padding: '64px 24px',
+              padding: '56px 24px',
               color: 'var(--text-muted)',
+              textAlign: 'center',
             }}
           >
-            <div style={{ color: 'var(--text-dim)' }}>
-              <Icon name={folder ? 'folder' : 'note'} size={40} strokeWidth={1.2} />
-            </div>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>
+            <Icon name={folder ? 'folder' : 'note'} size={38} color="var(--text-dim)" />
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
               {folder ? 'This folder is empty' : 'No notes yet'}
             </div>
-            <div style={{ fontSize: 14, textAlign: 'center', maxWidth: 340 }}>
+            <div style={{ fontSize: 13, maxWidth: 340 }}>
               {folder
                 ? 'Create a note inside this folder to get started.'
-                : 'Create your first A4 page with the + New Note button.'}
+                : 'Create your first multi-page A4 canvas with the New Note button.'}
             </div>
-            <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)} style={{ padding: '9px 16px', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-              <Icon name="plus" size={13} /> New Note
+            <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)}>
+              <Icon name="plus" size={14} /> New Note
             </button>
           </div>
         ) : folder ? (
@@ -172,9 +174,9 @@ export default function NotesList({
                 folders={folders}
                 folder={folder}
                 onOpen={() => onNoteSelect(note.id)}
-                onMove={(folderId) => moveNoteToFolder(note.id, folderId)}
+                onMove={(targetFolderId) => moveNoteToFolder(note.id, targetFolderId)}
                 onDelete={() => {
-                  if (window.confirm(`Delete "${note.title || 'Untitled'}"?`)) deleteNote(note.id);
+                  if (window.confirm(`Delete "${note.title || 'Untitled Note'}"?`)) deleteNote(note.id);
                 }}
               />
             ))}
@@ -184,17 +186,13 @@ export default function NotesList({
             {unfiled.length > 0 && section('Unfiled', unfiled, 'unfiled', null)}
             {folders
               .filter((f) => inFolder(f.id).length > 0)
-              .map((f) =>
-                section(f.title, inFolder(f.id), f.id, f.id, () => onOpenFolder(f.id))
-              )}
+              .map((f) => section(f.title, inFolder(f.id), f.id, f.id, () => onOpenFolder(f.id)))}
           </>
         )}
       </div>
     </div>
   );
 }
-
-/* ---------- card ---------- */
 
 function NoteTile({
   note,
@@ -213,39 +211,26 @@ function NoteTile({
   onMove: (folderId: string | null) => void;
   onDelete: () => void;
 }) {
-  const [hover, setHover] = useState(false);
-
   return (
     <div
       className="card"
-      role="button"
-      tabIndex={0}
       onClick={onOpen}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') onOpen();
-      }}
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      style={{ display: 'flex', flexDirection: 'column', cursor: 'pointer', padding: 10 }}
+      style={{ display: 'flex', flexDirection: 'column', cursor: 'pointer', padding: 12, gap: 10 }}
     >
-      {/* A4 thumbnail */}
+      {/* Dark A4 thumbnail matching canvas */}
       <div
         style={{
           width: '100%',
           aspectRatio: `${A4.width} / ${A4.height}`,
-          background: '#fff',
-          borderRadius: 6,
+          maxHeight: 200,
+          background: '#0d111a',
+          borderRadius: 9,
           overflow: 'hidden',
-          border: '1px solid rgba(0,0,0,0.25)',
+          border: '1px solid var(--border)',
         }}
       >
-        <svg
-          viewBox={`0 0 ${A4.width} ${A4.height}`}
-          width="100%"
-          height="100%"
-          preserveAspectRatio="xMidYMid meet"
-        >
-          <rect width={A4.width} height={A4.height} fill="#ffffff" />
+        <svg viewBox={`0 0 ${A4.width} ${A4.height}`} width="100%" height="100%" preserveAspectRatio="xMidYMin slice">
+          <rect width={A4.width} height={A4.height} fill="#0d111a" />
           {strokes.map((s) => {
             if (s.points.length === 0) return null;
             if (s.points.length === 1) {
@@ -254,9 +239,8 @@ function NoteTile({
                   key={s.id}
                   cx={s.points[0].x}
                   cy={s.points[0].y}
-                  r={Math.max(s.width / 2, 1)}
+                  r={Math.max(s.width / 2, 2)}
                   fill={s.color}
-                  opacity={s.width >= 20 ? 0.4 : 1}
                 />
               );
             }
@@ -266,64 +250,44 @@ function NoteTile({
                 points={s.points.map((p) => `${p.x},${p.y}`).join(' ')}
                 fill="none"
                 stroke={s.color}
-                strokeWidth={s.width}
+                strokeWidth={Math.max(s.width, 3)}
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                opacity={s.width >= 20 ? 0.4 : 1}
+                opacity={s.width >= 18 ? 0.45 : 1}
               />
             );
           })}
         </svg>
       </div>
 
-      <div className="card-title">{note.title || 'Untitled'}</div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
-        <span className="card-meta" style={{ flex: 1 }}>
-          {new Date(note.updatedAt).toLocaleDateString()} · {strokes.length} strokes
-        </span>
-        {folder && (
-          <span
-            title={folder.title}
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: 3,
-              background: folder.color,
-              display: 'inline-block',
-            }}
-          />
-        )}
+      <div>
+        <div className="card-title">{note.title || 'Untitled Note'}</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
+          <span className="card-meta" style={{ flex: 1 }}>
+            {new Date(note.updatedAt).toLocaleDateString()} · {strokes.length} strokes
+          </span>
+          {folder && (
+            <span
+              title={folder.title}
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: 3,
+                background: folder.color,
+                display: 'inline-block',
+              }}
+            />
+          )}
+        </div>
       </div>
 
-      {/* Hover actions: move + delete (never nested inside the card button) */}
-      <div
-        style={{
-          display: 'flex',
-          gap: 6,
-          marginTop: 8,
-          opacity: hover ? 1 : 0,
-          pointerEvents: hover ? 'auto' : 'none',
-          transition: 'opacity 0.15s',
-        }}
-      >
+      {/* Folder & Delete actions */}
+      <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
         <select
+          className="input"
           value={note.folderId ?? ''}
-          onClick={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            e.stopPropagation();
-            onMove(e.target.value || null);
-          }}
-          style={{
-            flex: 1,
-            minWidth: 0,
-            fontSize: 11,
-            padding: '5px 6px',
-            borderRadius: 6,
-            background: 'var(--surface-lift)',
-            color: 'var(--text)',
-            border: '1px solid var(--border)',
-            fontFamily: 'var(--font-ui)',
-          }}
+          onChange={(e) => onMove(e.target.value || null)}
+          style={{ flex: 1, minWidth: 0, fontSize: 12, padding: '5px 8px' }}
         >
           <option value="">Unfiled</option>
           {folders.map((f) => (
@@ -334,21 +298,17 @@ function NoteTile({
         </select>
         <button
           title="Delete note"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete();
-          }}
+          onClick={onDelete}
+          className="icon-btn"
           style={{
-            padding: '5px 9px',
-            borderRadius: 6,
-            color: 'var(--text-dim)',
-            border: '1px solid var(--border)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            width: 30,
+            height: 30,
+            color: 'var(--coral)',
+            background: 'rgba(251, 113, 133, 0.1)',
+            borderColor: 'rgba(251, 113, 133, 0.25)',
           }}
         >
-          <Icon name="trash" size={12} />
+          <Icon name="trash" size={14} />
         </button>
       </div>
     </div>

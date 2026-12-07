@@ -1,51 +1,54 @@
-/* frontend/src/styles/globals.css — Codédex dark theme + bouncy animations */
-/* Only buttons use the pixel font; body/sub-nav use normal text. */
+/* frontend/src/styles/globals.css — Codédex-inspired Midnight Arcade Design System */
 
 :root {
-  /* Codédex-style dark theme — not too dark, not too white */
-  --bg: #121214;            /* deep dark background */
-  --surface: #1e1e26;       /* card surface */
-  --surface-lift: #2a2a36;  /* raised surface */
-  --border: #2d2d3a;        /* single border between sidebar & main */
-  --border-focus: #a855f7;  /* violet focus / active */
-  --text: #e8e8ea;          /* body text */
-  --text-muted: #94a3b8;    /* muted / sub text */
-  --text-dim: #64748b;      /* dim text */
-  --accent: #a855f7;        /* violet accent */
-  --accent-glow: rgba(168, 85, 247, 0.15);
+  /* Midnight slate-navy palette */
+  --bg: #0f1523;
+  --bg-elevated: #141c2e;
+  --surface: #1a2439;
+  --surface-lift: #22304a;
+  --border: #2c3b59;
+  --border-bright: #3d5178;
+  --border-focus: #a855f7;
 
-  /* Pixel accent (amber) for primary actions */
-  --pixel-yellow: #fbbf24;
-  --pixel-yellow-dim: #d97706;
+  /* Text */
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --text-dim: #64748b;
+
+  /* Codédex accents */
+  --accent: #a855f7;
+  --accent-glow: rgba(168, 85, 247, 0.22);
+  --pixel-yellow: #facc15;
+  --pixel-yellow-dim: #eab308;
+  --pixel-yellow-shadow: #a16207;
+  --mint: #34d399;
+  --cyan: #38bdf8;
+  --coral: #fb7185;
 
   /* Canvas */
-  --canvas-bg: #000000;
+  --canvas-desk: #0b101b;
+  --canvas-paper: #0d111a;
 
-  /* Fonts: normal text everywhere, pixel font ONLY on buttons */
-  --font-pixel: 'Courier New', 'Courier', monospace;
-  --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif, 'Inter', sans-serif;
+  /* Typography */
+  --font-pixel: 'Silkscreen', 'JetBrains Mono', ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-ui: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+
+  /* Safe areas */
+  --safe-area-inset-top: env(safe-area-inset-top, 0px);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-inset-left: env(safe-area-inset-left, 0px);
+  --safe-area-inset-right: env(safe-area-inset-right, 0px);
 }
 
-/* Bouncy entrance animation */
-@keyframes bounceIn {
-  0% { transform: scale(0.85); opacity: 0; }
-  60% { transform: scale(1.08); opacity: 0.8; }
-  100% { transform: scale(1); opacity: 1; }
-}
-
-@keyframes bounceInStagger {
-  0% { transform: translateY(12px) scale(0.95); opacity: 0; }
+@keyframes popIn {
+  0% { transform: translateY(6px) scale(0.96); opacity: 0; }
   100% { transform: translateY(0) scale(1); opacity: 1; }
 }
 
-@keyframes hoverLift {
-  0% { transform: translateY(0); }
-  100% { transform: translateY(-4px); }
-}
-
-@keyframes pulseGlow {
-  0%, 100% { box-shadow: 0 0 0 rgba(168, 85, 247, 0); }
-  50% { box-shadow: 0 0 16px rgba(168, 85, 247, 0.35); }
+@keyframes cardIn {
+  0% { transform: translateY(10px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
 }
 
 * {
@@ -55,86 +58,75 @@
 }
 
 html, body, #root {
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-ui);
-  font-size: 15px;
+  font-size: 14px;
+  line-height: 1.45;
   overflow: hidden;
+  overscroll-behavior: none;
   -webkit-font-smoothing: antialiased;
-  /* Only the TitleBar is draggable; everything else is no-drag */
   -webkit-app-region: no-drag;
 }
 
-body {
-  font-family: var(--font-ui);
-  font-size: 15px;
+/* Shell layout — TitleBar + Body fit strictly inside 100vh */
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  padding-top: var(--safe-area-inset-top);
+  padding-bottom: var(--safe-area-inset-bottom);
+  padding-left: var(--safe-area-inset-left);
+  padding-right: var(--safe-area-inset-right);
 }
 
-/* Buttons must not drag the window */
-button {
-  -webkit-app-region: no-drag;
+.app-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
 }
 
-/* Glass card buttons for custom title bar */
-.glass-btn {
-  font-family: var(--font-pixel);
-  font-size: 12px;
-  font-weight: 700;
-  border-radius: 8px;
-  background: rgba(30, 30, 38, 0.7);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  color: var(--text);
-  cursor: pointer;
-  transition: all 0.15s;
-  padding: 6px 12px;
-  margin: 0 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  height: 28px;
+.app-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
 }
 
-.glass-btn:hover {
-  background: rgba(30, 30, 38, 0.9);
-  border-color: var(--border-focus);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-}
-
-.glass-btn:active {
-  transform: translateY(1px);
-}
-
-.glass-btn:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}
-
-/* Title bar drag region */
+/* Drag regions */
 .title-bar-drag {
   -webkit-app-region: drag;
 }
 
-.title-bar-button {
-  -webkit-app-region: no-drag;
-}
-
-/* Interactive regions that must NOT drag the window */
-.no-drag {
+.title-bar-button,
+.no-drag,
+button,
+input,
+select,
+textarea {
   -webkit-app-region: no-drag;
 }
 
 button {
   cursor: pointer;
-  font-family: inherit;
+  font-family: var(--font-ui);
   border: none;
   background: none;
   color: inherit;
+  -webkit-tap-highlight-color: rgba(168, 85, 247, 0.2);
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 a {
@@ -142,160 +134,264 @@ a {
   text-decoration: none;
 }
 
-/* Pixel font ONLY on buttons */
-button {
-  font-family: var(--font-pixel);
-  font-weight: 700;
-  letter-spacing: 0.5px;
-}
-
-/* Button base — pixel font, bouncy */
+/* Codédex-style tactile buttons */
 .btn {
-  font-family: var(--font-pixel);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--font-ui);
+  font-size: 13px;
   font-weight: 700;
-  border-radius: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-bright);
+  border-bottom: 3px solid #0b101c;
   color: var(--text);
-  cursor: pointer;
-  transition: all 0.15s;
-  animation: bounceIn 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  white-space: nowrap;
 }
 
-.btn:hover {
+.btn:hover:not(:disabled) {
   background: var(--surface-lift);
   border-color: var(--border-focus);
-  transform: translateY(-2px);
+  transform: translateY(-1px);
 }
 
-.btn:active {
+.btn:active:not(:disabled) {
   transform: translateY(1px);
+  border-bottom-width: 1px;
 }
 
 .btn.primary {
   background: var(--pixel-yellow);
-  color: #000;
-  border-color: var(--pixel-yellow);
-}
-
-.btn.primary:hover {
-  background: #fff;
-  transform: translateY(-2px);
-  box-shadow: 0 0 20px rgba(251, 191, 36, 0.4);
-}
-
-.btn.primary:active {
-  background: var(--pixel-yellow-dim);
-  transform: translateY(1px);
-}
-
-/* Pixel input */
-.input {
+  color: #0f1523;
+  border: 1px solid #fde047;
+  border-bottom: 3px solid var(--pixel-yellow-shadow);
   font-family: var(--font-pixel);
-  font-size: 13px;
-  border: 1px solid var(--border);
+  font-size: 12px;
+  letter-spacing: 0.4px;
+}
+
+.btn.primary:hover:not(:disabled) {
+  background: #fde047;
+  box-shadow: 0 6px 20px rgba(250, 204, 21, 0.28);
+}
+
+.btn.secondary {
+  background: rgba(168, 85, 247, 0.16);
+  color: #e9d5ff;
+  border: 1px solid rgba(168, 85, 247, 0.5);
+  border-bottom: 3px solid #6b21a8;
+}
+
+.btn.secondary:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.26);
+  border-color: var(--accent);
+}
+
+.btn.danger {
+  background: rgba(251, 113, 133, 0.14);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  border-bottom: 3px solid #9f1239;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: rgba(251, 113, 133, 0.24);
+}
+
+/* Uniform small icon button (e.g. top bar, title bar) */
+.icon-btn {
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
-  background: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+  flex-shrink: 0;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
   color: var(--text);
-  padding: 10px 14px;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.icon-btn.active {
+  background: rgba(168, 85, 247, 0.22);
+  color: #e9d5ff;
+  border-color: rgba(168, 85, 247, 0.55);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+
+/* Pixel badge */
+.badge-pixel {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-family: var(--font-pixel);
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  background: rgba(168, 85, 247, 0.16);
+  color: #d8b4fe;
+  border: 1px solid rgba(168, 85, 247, 0.35);
+}
+
+.badge-pixel.gold {
+  background: rgba(250, 204, 21, 0.14);
+  color: var(--pixel-yellow);
+  border-color: rgba(250, 204, 21, 0.38);
+}
+
+.badge-pixel.mint {
+  background: rgba(52, 211, 153, 0.14);
+  color: var(--mint);
+  border-color: rgba(52, 211, 153, 0.35);
+}
+
+/* Inputs */
+.input {
+  font-family: var(--font-ui);
+  font-size: 13px;
+  border: 1px solid var(--border-bright);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text);
+  padding: 9px 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.input::placeholder {
+  color: var(--text-dim);
 }
 
 .input:focus {
   outline: none;
   border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.18);
 }
 
-/* Card — bigger text, bouncy */
+/* Codédex card */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-bottom: 3px solid #0b101c;
+  border-radius: 14px;
   overflow: hidden;
-  transition: all 0.2s;
-  animation: bounceInStagger 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  animation: cardIn 0.28s ease both;
 }
 
 .card:hover {
   border-color: var(--border-focus);
-  transform: translateY(-4px);
-  box-shadow: 0 12px 24px rgba(0, 0, 0, 0.35);
-}
-
-.card-thumb {
-  height: 120px;
-  border-radius: 8px;
-  background: var(--canvas-bg);
-  border: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32px;
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.42);
 }
 
 .card-title {
-  font-size: 16px;          /* bigger than before */
+  font-size: 15px;
   font-weight: 700;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-top: 10px;
 }
 
 .card-meta {
-  font-size: 12px;          /* readable sub text */
+  font-size: 12px;
   color: var(--text-muted);
 }
 
-/* Text utilities — normal font, larger sizes */
-.text-xs { font-size: 12px; }
-.text-sm { font-size: 14px; }
-.text-base { font-size: 16px; }
-.text-lg { font-size: 20px; }
-.text-xl { font-size: 26px; }
-.text-2xl { font-size: 34px; }
-
-.font-bold { font-weight: 700; }
-.text-muted { color: var(--text-muted); }
-.text-dim { color: var(--text-dim); }
-
-/* Section header — small caps style, normal font */
+/* Section header */
 .section-header {
+  font-family: var(--font-pixel);
   font-size: 11px;
   text-transform: uppercase;
-  letter-spacing: 1.5px;
-  font-weight: 700;
+  letter-spacing: 1.2px;
   color: var(--text-muted);
   margin-bottom: 12px;
 }
 
-/* Glass-morphism panel */
+/* Floating glass & popover panels */
 .glass-panel {
-  background: rgba(30, 30, 38, 0.6);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  background: rgba(22, 31, 51, 0.88);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid var(--border-bright);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+}
+
+.popover-panel {
+  background: #161f33;
+  border: 1px solid var(--border-bright);
+  border-bottom: 3px solid #090e1a;
+  border-radius: 14px;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.58);
+  animation: popIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: rgba(168, 85, 247, 0.16);
+}
+
+.menu-item.danger {
+  color: var(--coral);
+}
+
+.menu-item.danger:hover:not(:disabled) {
+  background: rgba(251, 113, 133, 0.15);
 }
 
 /* Scrollbar */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-track {
-  background: var(--surface);
-}
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border: 2px solid var(--surface);
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--border-focus);
+  width: 8px;
+  height: 8px;
 }
 
-/* Scanline effect */
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-bright);
+}
+
+/* Optional subtle CRT scanlines */
 .scanlines::after {
   content: '';
   position: fixed;
@@ -304,62 +400,20 @@ button {
   z-index: 9999;
   background: linear-gradient(
     to bottom,
-    rgba(255,255,255,0),
-    rgba(255,255,255,0) 50%,
-    rgba(0,0,0,0.15) 50%,
-    rgba(0,0,0,0.15)
+    rgba(255, 255, 255, 0),
+    rgba(255, 255, 255, 0) 50%,
+    rgba(0, 0, 0, 0.14) 50%,
+    rgba(0, 0, 0, 0.14)
   );
   background-size: 100% 4px;
-  opacity: 0.3;
+  opacity: 0.25;
 }
 
-/* ---------- iPad / PWA safe areas & touch optimization ---------- */
-
-/* Safe area insets for devices with notches / home indicators */
-:root {
-  --safe-area-inset-top: env(safe-area-inset-top);
-  --safe-area-inset-bottom: env(safe-area-inset-bottom);
-  --safe-area-inset-left: env(safe-area-inset-left);
-  --safe-area-inset-right: env(safe-area-inset-right);
-}
-
-/* Prevent pull-to-refresh and overscroll on iOS */
-html, body, #root {
-  overscroll-behavior: none;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* Canvas and page container — respect safe areas */
-#root > div {
-  padding-top: max(12px, var(--safe-area-inset-top));
-  padding-bottom: max(12px, var(--safe-area-inset-bottom));
-  padding-left: max(12px, var(--safe-area-inset-left));
-  padding-right: max(12px, var(--safe-area-inset-right));
-}
-
-/* Touch targets — minimum 44x44 for iPad accessibility */
-button[role="button"],
-.btn,
-button {
-  min-height: 44px;
-  min-width: 44px;
-}
-
-/* Prevent text selection during drawing / panning */
+/* Prevent accidental text selection while drawing */
 canvas,
 .no-drag,
 .glass-panel {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
-}
-
-/* iOS tap highlight removal for interactive elements */
-button, .btn, [role="button"] {
-  -webkit-tap-highlight-color: rgba(168, 85, 247, 0.2);
-}
-
-/* Larger touch-friendly canvas container */
-#root > div > div[style*="flex: 1"] {
-  touch-action: pan-y;
 }

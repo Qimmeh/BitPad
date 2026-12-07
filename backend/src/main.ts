@@ -52,7 +52,7 @@ function createWindow() {
     minWidth: 800,
     minHeight: 600,
     title: 'BitPads',
-    backgroundColor: '#2A1F2E',
+    backgroundColor: '#0F1523',
     frame: false,
     show: false,
     webPreferences: {
@@ -208,12 +208,18 @@ ipcMain.handle('notability:saveExport', async (_e, payload: { buffer: ArrayBuffe
 ipcMain.handle('folders:list', async () => {
   ensureFoldersDir();
   const files = fs.readdirSync(FOLDERS_DIR).filter((f) => f.endsWith('.json'));
-  const records: Array<{ id: string; title: string; createdAt: number }> = [];
+  const records: Array<{ id: string; title: string; color?: string; createdAt: number; updatedAt?: number }> = [];
   for (const f of files) {
     try {
       const raw = fs.readFileSync(folderPath(f.replace('.json', '')), 'utf8');
       const folder = JSON.parse(raw);
-      records.push({ id: folder.id, title: folder.title || 'Untitled Folder', createdAt: folder.createdAt });
+      records.push({
+        id: folder.id,
+        title: folder.title || 'Untitled Folder',
+        color: folder.color || '#FACC15',
+        createdAt: folder.createdAt,
+        updatedAt: folder.updatedAt ?? folder.createdAt,
+      });
     } catch {
       /* skip corrupt files */
     }

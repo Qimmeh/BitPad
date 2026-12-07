@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import type { FormEvent } from 'react';
+import type { Note } from '@/types';
+import Icon from '@/components/Icon';
+import AiSettingsPanel from '@/components/AiSettingsPanel';
+import { readAiSettings } from '@/lib/ai-settings';
+
+type Message = { role: 'user' | 'assistant'; content: string };
+
+export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose }: {
+  note: Note;
+  currentPage: number;
+  getCanvasDataUrl: () => string | null;
+  onClose: () => void;
+}) {
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [prompt, setPrompt] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [showSettings, setShowSettings] = useState(false);
+  const [settings, setSettings] = useState(readAiSettings);
+  const actions = [
+    { label: 'Summarize note', prompt: 'Summarize the key ideas in this note.' },
+    { label: 'Explain current page', prompt: `Explain page ${currentPage + 1} in clear, simple terms.` },
+    { label: 'Make a quiz', prompt: 'Create five quiz questions and answers based on this note.' },
+    ...settings.quickActions.map((action) => ({ label: action, prompt: action })),
+  ];
+
+  const ask = async (text: string) => {
+    const question = text.trim();
+    if (!question || busy) return;
+    if (!settings.apiKey.trim() || !settings.model.trim()) {
+      setError('Add your OpenRouter API key and model in Settings → AI to start a chat.');
+      return;
+    }
+    const nextMessages = [...messages, { role: 'user' as const, content: question }];
+    setMessages(nextMessages);
+    setPrompt('');
+    setError('');
+    setBusy(true);
+    try {
+      const image = getCanvasDataUrl();
+      const userContent: Array<Record<string, unknown>> = [{ type: 'text', text: `The note is “${note.title || 'Untitled Note'}”. The user is viewing page ${currentPage + 1}. ${question}` }];
+      if (image) userContent.push({ type: 'image_url', image_url: { url: image } });
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${settings.apiKey.trim()}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': 'https://bitpads.app',
+          'X-Title': 'BitPads',
+        },
+        body: JSON.stringify({
+          model: settings.model.trim(),
+          messages: [
+            { role: 'system', content: 'You are BitPads AI, a helpful study assistant. Answer clearly and concisely. The attached image is the current canvas view; describe only what is visible and say when handwriting is unclear.' },
+            ...nextMessages.slice(-12, -1),
+            { role: 'user', content: userContent },
+          ],
+        }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data?.error?.message || `OpenRouter returned ${response.status}`);
+      const answer = data?.choices?.[0]?.message?.content;
+      if (typeof answer !== 'string' || !answer.trim()) throw new Error('The model returned an empty response.');
+      setMessages((current) => [...current, { role: 'assistant', content: answer.trim() }]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'AI request failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void ask(prompt);
+  };
+
+  return (
+    <aside className="no-drag" onMouseDown={(event) => event.stopPropagation()} style={{ width: 320, maxWidth: '42vw', minWidth: 260, flexShrink: 0, height: '100%', background: 'var(--bg-elevated)', borderLeft: '1px solid var(--border)', display: 'flex', flexDirection: 'column', zIndex: 56 }}>
+      <header style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Icon name="sparkle" size={16} color="var(--accent)" />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontWeight: 800, fontSize: 13 }}>AI Study Buddy</div>
+          <div style={{ color: 'var(--text-muted)', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{settings.model}</div>
+        </div>
+        <button className="icon-btn" title="AI settings" aria-label="AI settings" style={{ width: 28, height: 28 }} onClick={() => setShowSettings(true)}><Icon name="gear" size={14} /></button>
+        <button className="icon-btn" title="Close AI sidebar" aria-label="Close AI sidebar" style={{ width: 28, height: 28 }} onClick={onClose}><Icon name="close" size={14} /></button>
+      </header>
+
+      <div style={{ padding: 12, borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.6 }}>Quick actions</div>
+        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {!messages.length && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
+        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)' }}>{message.content}</div>)}
+        {busy && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Thinking…</div>}
+        {error && <div role="alert" style={{ color: 'var(--coral)', fontSize: 11, lineHeight: 1.5 }}>{error}</div>}
+      </div>
+
+      <form onSubmit={submit} style={{ padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
+        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask about this note…" style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
+        <button className="btn primary" type="submit" disabled={busy || !prompt.trim()} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
+      </form>
+
+      {showSettings && <div onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }} style={{ position: 'fixed', inset: 0, zIndex: 180, background: 'rgba(8,12,22,.72)', display: 'grid', placeItems: 'center', padding: 20 }}>
+        <div className="popover-panel" onClick={(event) => event.stopPropagation()} style={{ width: 500, maxWidth: '92vw', maxHeight: '90vh', overflowY: 'auto', padding: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}><strong>AI Settings</strong><button className="icon-btn" aria-label="Close AI settings" style={{ width: 28, height: 28 }} onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }}><Icon name="close" size={14} /></button></div>
+          <AiSettingsPanel />
+        </div>
+      </div>}
+    </aside>
+  );
+}

@@ -1,148 +1,333 @@
-/* frontend/src/components/Canvas.tsx — Notability-style infinite-scroll canvas.
- *
- * Layout (matches Notability reference):
- *   • No visible chrome bar — top-left subtle back button, top-right invisible
- *     action buttons (undo / redo / share / more / AI).
- *   • FloatingToolkit docks to a fixed edge (top / right / bottom / left);
- *     dragging it to the middle bounces it back to its origin.
- *   • Infinite vertical scroll of A4 pages: when the last page has strokes,
- *     a fresh blank page appears below it.
- */
-import { useCallback, useEffect, useRef, useState } from 'react';
+/* frontend/src/components/Canvas.tsx — Codédex-styled multi-page infinite-scroll drawing canvas. */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import type { Stroke } from '@/types';
+import type { PaperStyle, ShapeKind, Stroke } from '@/types';
 import { A4 } from '@/types';
-import { createStroke, strokeBounds } from '@/lib/strokes';
+import { cloneStrokes, createStroke, newStrokeId, strokeBounds } from '@/lib/strokes';
+import { decodeNoteFile } from '@/lib/notability-import';
+import { db } from '@/lib/db';
 import FloatingToolkit from '@/components/FloatingToolkit';
+import Icon from '@/components/Icon';
+import PagesSidebar from '@/components/PagesSidebar';
+import { MoreOptionsPopover, SharePopover } from '@/components/CanvasPopovers';
+import AiSidebar from '@/components/AiSidebar';
 
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
-const PAGE_GAP = 24;          // vertical gap between pages
-const PADDING = 28;
+const PAGE_GAP = 28;
+const PADDING = 32;
 const HIGHLIGHTER_WIDTH = 18;
+const PITCH = PAGE_H + PAGE_GAP;
+const APP_ZOOM_STORAGE_KEY = 'bitpads-app-zoom-v5';
+
+function getAppZoomFactor() {
+  const savedZoom = Number(window.localStorage.getItem(APP_ZOOM_STORAGE_KEY));
+  return 2.7 * (Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1);
+}
 
 type PagePoint = { x: number; y: number };
+type PopoverKind = 'share' | 'more' | 'ai' | null;
+type CanvasInputEvent = React.PointerEvent<HTMLCanvasElement> | React.MouseEvent<HTMLCanvasElement> | MouseEvent;
 
-export default function Canvas() {
+function buildShapePoints(kind: ShapeKind, a: PagePoint, b: PagePoint): PagePoint[] {
+  if (kind === 'line') {
+    return [a, b];
+  }
+  if (kind === 'rect') {
+    return [
+      { x: a.x, y: a.y },
+      { x: b.x, y: a.y },
+      { x: b.x, y: b.y },
+      { x: a.x, y: b.y },
+      { x: a.x, y: a.y },
+    ];
+  }
+  if (kind === 'circle') {
+    const cx = (a.x + b.x) / 2;
+    const cy = (a.y + b.y) / 2;
+    const rx = Math.abs(b.x - a.x) / 2;
+    const ry = Math.abs(b.y - a.y) / 2;
+    const pts: PagePoint[] = [];
+    const steps = 40;
+    for (let i = 0; i <= steps; i++) {
+      const theta = (i / steps) * Math.PI * 2;
+      pts.push({ x: cx + Math.cos(theta) * rx, y: cy + Math.sin(theta) * ry });
+    }
+    return pts;
+  }
+  // arrow
+  const angle = Math.atan2(b.y - a.y, b.x - a.x);
+  const len = Math.max(12, Math.min(28, Math.hypot(b.x - a.x, b.y - a.y) * 0.25));
+  const head1 = {
+    x: b.x - len * Math.cos(angle - Math.PI / 6),
+    y: b.y - len * Math.sin(angle - Math.PI / 6),
+  };
+  const head2 = {
+    x: b.x - len * Math.cos(angle + Math.PI / 6),
+    y: b.y - len * Math.sin(angle + Math.PI / 6),
+  };
+  return [a, b, head1, b, head2];
+}
+
+export default function Canvas({ onBack }: { onBack: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const activeStrokeRef = useRef<Stroke | null>(null);
+  const shapeStartRef = useRef<PagePoint | null>(null);
   const drawingRef = useRef(false);
+  const erasedChangedRef = useRef(false);
   const lassoRef = useRef<PagePoint[]>([]);
-  const sizeRef = useRef({ w: 0, h: 0 });
-  const redrawRef = useRef<() => void>(() => {});
+  const lassoDragRef = useRef<{
+    lastX: number;
+    lastY: number;
+    moved: boolean;
+  } | null>(null);
+  const panRef = useRef<{
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
+
+  const sizeRef = useRef({ w: 800, h: 600 });
+  const renderScaleRef = useRef(window.devicePixelRatio || 1);
+  const scrollRef = useRef({ left: 0, top: 0 });
 
   const tool = useAppStore((s) => s.tool);
+  const shapeKind = useAppStore((s) => s.shapeKind);
   const penColor = useAppStore((s) => s.penColor);
   const penWidth = useAppStore((s) => s.penWidth);
+  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const activeNoteId = useAppStore((s) => s.activeNoteId);
   const notes = useAppStore((s) => s.notes);
+  const folders = useAppStore((s) => s.folders);
   const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
-  const pushHistory = useAppStore((s) => s.pushHistory);
-  const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
-  const strokeStyle = useAppStore((s) => s.strokeStyle);
   const zoom = useAppStore((s) => s.zoom);
-  const setZoom = useAppStore((s) => s.setZoom);
+  const historyIndex = useAppStore((s) => s.historyIndex);
+  const historyLength = useAppStore((s) => s.history.length);
+  const showPagesSidebar = useAppStore((s) => s.showPagesSidebar);
+  const scanlines = useAppStore((s) => s.scanlines);
+  const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
 
-  /* ---------- infinite pages ---------- */
+  const pushHistory = useAppStore((s) => s.pushHistory);
+  const undo = useAppStore((s) => s.undo);
+  const redo = useAppStore((s) => s.redo);
+  const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
+  const setZoom = useAppStore((s) => s.setZoom);
+  const updateNote = useAppStore((s) => s.updateNote);
+  const deleteNote = useAppStore((s) => s.deleteNote);
+  const addNote = useAppStore((s) => s.addNote);
+  const setStrokes = useAppStore((s) => s.setStrokes);
+  const initHistory = useAppStore((s) => s.initHistory);
+  const clearStrokes = useAppStore((s) => s.clearStrokes);
+  const moveNoteToFolder = useAppStore((s) => s.moveNoteToFolder);
+  const togglePagesSidebar = useAppStore((s) => s.togglePagesSidebar);
+  const setShowPagesSidebar = useAppStore((s) => s.setShowPagesSidebar);
+  const setScanlines = useAppStore((s) => s.setScanlines);
+
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) ?? null,
+    [notes, activeNoteId]
+  );
+  const noteStrokes = activeNote?.strokes ?? [];
+  const paperStyle: PaperStyle = activeNote?.paperStyle ?? defaultPaperStyle;
+
+  const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
+  const [showAiSidebar, setShowAiSidebar] = useState(false);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [currentPage, setCurrentPage] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToast(null), 1800);
+  }, []);
+
+  const changeZoom = useCallback((delta: number) => {
+    const previous = useAppStore.getState().zoom;
+    const next = Math.max(0.25, Math.min(4, Number((previous + delta).toFixed(2))));
+    if (next === previous) return;
+    setZoom(next);
+    showToast(`Canvas ${delta > 0 ? '+' : ''}${Math.round(((next - previous) / 1.25) * 100)}% · ${Math.round((next / 1.25) * 100)}%`);
+  }, [setZoom, showToast]);
+
+  /* Compute pageCount from stored pageCount and highest stroke Y */
+  const maxPageFromStrokes = useMemo(() => {
+    let maxP = 0;
+    for (const s of noteStrokes) {
+      for (const p of s.points) {
+        const idx = Math.floor(Math.max(0, p.y) / PITCH);
+        if (idx > maxP) maxP = idx;
+      }
+    }
+    return maxP;
+  }, [noteStrokes]);
+
   const [pageCount, setPageCount] = useState(1);
 
-  const pageHasStrokes = (pageIndex: number) => {
-    /* A "page" is a vertical slice of the scrollable area. Strokes belong to
-     * the page whose Y-range contains their points. For simplicity we treat
-     * the whole note as one scrollable strip; a stroke is "on the last page"
-     * if any of its points fall within the last page's band. */
-    const strokes = activeStrokes();
-    const pageTop = pageIndex * (PAGE_H + PAGE_GAP);
-    const pageBottom = pageTop + PAGE_H;
-    return strokes.some((s) =>
-      s.points.some((p) => p.y >= pageTop && p.y <= pageBottom)
-    );
-  };
+  useEffect(() => {
+    const minPages = Math.max(1, activeNote?.pageCount ?? 1, maxPageFromStrokes + 1);
+    setPageCount(minPages);
+  }, [activeNoteId, activeNote?.pageCount, maxPageFromStrokes]);
 
   const activeStrokes = useCallback((): Stroke[] => {
-    const { notes, activeNoteId: id } = useAppStore.getState();
-    return notes.find((n) => n.id === id)?.strokes ?? [];
-  }, [activeNoteId]);
+    const { notes: all, activeNoteId: id } = useAppStore.getState();
+    return all.find((n) => n.id === id)?.strokes ?? [];
+  }, []);
 
-  /* Add a new blank page when the user finishes drawing on the last page and
-   * that page already has content. */
+  const pageHasStrokes = useCallback(
+    (pageIndex: number) => {
+      const top = pageIndex * PITCH;
+      const bottom = top + PAGE_H;
+      return activeStrokes().some((s) => s.points.some((p) => p.y >= top && p.y <= bottom));
+    },
+    [activeStrokes]
+  );
+
   const maybeAddPage = useCallback(() => {
     if (pageCount === 0) return;
     if (pageHasStrokes(pageCount - 1)) {
-      setPageCount((n) => n + 1);
+      const next = pageCount + 1;
+      setPageCount(next);
+      if (activeNoteId) updateNote(activeNoteId, { pageCount: next });
     }
-  }, [pageCount, pageHasStrokes]);
+  }, [pageCount, pageHasStrokes, activeNoteId, updateNote]);
 
-  /* ---------- coordinate mapping (page-aware) ---------- */
-
-  const pageForY = useCallback(
-    (y: number): number => {
-      const pitch = PAGE_H + PAGE_GAP;
-      return Math.floor(Math.max(y, 0) / pitch);
-    },
-    []
-  );
+  /* ---------- geometry & coordinate mapping ---------- */
 
   const layout = useCallback(() => {
     const { w, h } = sizeRef.current;
     const baseScale = Math.max(
-      0.05,
-      Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2) / PAGE_H)
+      0.1,
+      Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2 - 44) / PAGE_H)
     );
     const scale = baseScale * zoom;
-    return { scale, offsetX: (w - PAGE_W * scale) / 2, offsetY: 0 };
-  }, [activeNoteId, zoom]);
+    const totalContentW = PAGE_W * scale + PADDING * 2;
+    const totalContentH = (pageCount * PAGE_H + Math.max(0, pageCount - 1) * PAGE_GAP) * scale + PADDING * 2 + 56;
+    const spacerW = Math.max(w, totalContentW);
+    const spacerH = Math.max(h, totalContentH);
+    const offsetX = (spacerW - PAGE_W * scale) / 2 - scrollRef.current.left;
+    const offsetY = PADDING + 44 - scrollRef.current.top;
+    return { scale, offsetX, offsetY, spacerW, spacerH };
+  }, [zoom, pageCount]);
+
+  const pageForY = useCallback(
+    (worldY: number): number => {
+      const idx = Math.floor(Math.max(worldY, 0) / PITCH);
+      return Math.min(pageCount - 1, Math.max(0, idx));
+    },
+    [pageCount]
+  );
 
   const toPage = useCallback(
-    (clientX: number, clientY: number): PagePoint & { page: number } => {
-      const canvas = canvasRef.current!;
-      const rect = canvas.getBoundingClientRect();
+    (xIn: number, yIn: number, isCanvasLocal = false): PagePoint & { page: number } => {
+      const viewport = boxRef.current!;
+      const rect = viewport.getBoundingClientRect();
       const { scale, offsetX, offsetY } = layout();
-      const cssX = ((clientX - rect.left) / rect.width) * sizeRef.current.w;
-      const cssY = ((clientY - rect.top) / rect.height) * sizeRef.current.h;
-      const pageY = cssY - offsetY;
-      const page = pageForY(pageY);
-      /* Store GLOBAL y (page units) so pageHasStrokes / paintStroke work for
-       * any page index, not just page 0. Local y is derived on demand via p.page. */
-      return {
-        x: (cssX - offsetX) / scale,
-        y: pageY / scale,
-        page,
-      };
+      const appZoomFactor = getAppZoomFactor();
+      const cssX = xIn / appZoomFactor - (isCanvasLocal ? 0 : rect.left);
+      const cssY = yIn / appZoomFactor - (isCanvasLocal ? 0 : rect.top);
+      const x = (cssX - offsetX) / scale;
+      const y = (cssY - offsetY) / scale;
+      return { x, y, page: pageForY(y) };
     },
     [layout, pageForY]
   );
 
   const inPage = useCallback((p: PagePoint & { page: number }) => {
-    const localY = p.y - p.page * (PAGE_H + PAGE_GAP);
+    const localY = p.y - p.page * PITCH;
     return p.x >= 0 && localY >= 0 && p.x <= PAGE_W && localY <= PAGE_H;
-  }, [activeNoteId]);
+  }, []);
 
   /* ---------- painting ---------- */
 
-  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke) => {
-    if (s.points.length === 0) return;
-    ctx.beginPath();
-    if (s.points.length === 1) {
-      ctx.arc(s.points[0].x, s.points[0].y, Math.max(s.width / 2, 0.6), 0, Math.PI * 2);
-      ctx.fillStyle = s.color;
-      ctx.fill();
+  const paintPaperPattern = (ctx: CanvasRenderingContext2D, pageY: number, scale: number) => {
+    if (paperStyle === 'blank') return;
+
+    if (paperStyle === 'dots') {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+      const step = 32;
+      const r = Math.max(1.1, 1.4 / Math.sqrt(scale));
+      for (let x = step; x < PAGE_W; x += step) {
+        for (let y = step; y < PAGE_H; y += step) {
+          ctx.beginPath();
+          ctx.arc(x, pageY + y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
       return;
     }
 
+    if (paperStyle === 'ruled') {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.lineWidth = 1 / scale;
+      const step = 40;
+      ctx.beginPath();
+      for (let y = 72; y < PAGE_H - 32; y += step) {
+        ctx.moveTo(32, pageY + y);
+        ctx.lineTo(PAGE_W - 32, pageY + y);
+      }
+      ctx.stroke();
+      /* Margin accent line */
+      ctx.strokeStyle = 'rgba(168, 85, 247, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(84, pageY + 24);
+      ctx.lineTo(84, pageY + PAGE_H - 24);
+      ctx.stroke();
+      return;
+    }
+
+    if (paperStyle === 'grid') {
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+      ctx.lineWidth = 1 / scale;
+      const step = 36;
+      ctx.beginPath();
+      for (let x = step; x < PAGE_W; x += step) {
+        ctx.moveTo(x, pageY);
+        ctx.lineTo(x, pageY + PAGE_H);
+      }
+      for (let y = step; y < PAGE_H; y += step) {
+        ctx.moveTo(0, pageY + y);
+        ctx.lineTo(PAGE_W, pageY + y);
+      }
+      ctx.stroke();
+    }
+  };
+
+  const paintStroke = (ctx: CanvasRenderingContext2D, s: Stroke) => {
+    if (s.points.length === 0) return;
+    const isHighlighter = s.width >= HIGHLIGHTER_WIDTH;
+    const isPencil = (s as Stroke & { opacity?: number }).opacity !== undefined;
+
+    ctx.save();
+    ctx.globalAlpha = isHighlighter ? 0.36 : isPencil ? 0.78 : 1;
     ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.globalAlpha = s.width >= HIGHLIGHTER_WIDTH ? 0.4 : 1;
+
+    if (s.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(s.points[0].x, s.points[0].y, Math.max(s.width / 2, 0.8), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
 
     if (s.style === 'dashed' || s.style === 'dotted') {
-      const dash = s.style === 'dotted'
-        ? [Math.max(s.width / 2, 2), Math.max(s.width / 2, 2)]
-        : [Math.max(s.width * 1.5, 6), Math.max(s.width * 0.75, 3)];
+      const dash =
+        s.style === 'dotted'
+          ? [Math.max(s.width * 0.4, 2), Math.max(s.width * 1.1, 5)]
+          : [Math.max(s.width * 1.8, 8), Math.max(s.width * 1.0, 5)];
       ctx.setLineDash(dash);
       ctx.lineWidth = s.width;
+      ctx.beginPath();
       ctx.moveTo(s.points[0].x, s.points[0].y);
       for (let i = 1; i < s.points.length; i++) {
         ctx.lineTo(s.points[i].x, s.points[i].y);
@@ -153,76 +338,83 @@ export default function Canvas() {
       const total = s.points.length;
       for (let i = 0; i < total - 1; i++) {
         const t = i / Math.max(total - 1, 1);
-        const width = s.width * (1 - t * 0.7);
         ctx.beginPath();
-        ctx.lineWidth = width;
+        ctx.lineWidth = Math.max(1, s.width * (1 - t * 0.65));
         ctx.moveTo(s.points[i].x, s.points[i].y);
         ctx.lineTo(s.points[i + 1].x, s.points[i + 1].y);
         ctx.stroke();
       }
     } else {
       ctx.lineWidth = s.width;
+      ctx.beginPath();
       ctx.moveTo(s.points[0].x, s.points[0].y);
       for (let i = 1; i < s.points.length; i++) {
         ctx.lineTo(s.points[i].x, s.points[i].y);
       }
       ctx.stroke();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   };
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
     const ctx = ctxRef.current;
     if (!canvas || !ctx) return;
-    const dpr = window.devicePixelRatio || 1;
+
+    const dpr = renderScaleRef.current;
+    const { w, h } = sizeRef.current;
     const { scale, offsetX, offsetY } = layout();
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, sizeRef.current.w, sizeRef.current.h);
+    ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = '#1f232b';   /* canvas background around pages — dark navy, matches image_ixcbd9xv */
-    ctx.fillRect(0, 0, sizeRef.current.w, sizeRef.current.h);
+    /* Desk backdrop */
+    ctx.fillStyle = '#0b101b';
+    ctx.fillRect(0, 0, w, h);
 
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
-    ctx.shadowColor = 'rgba(0,0,0,0.55)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 10;
-    ctx.fillStyle = '#000000';   /* dark-mode paper — black */
 
-    /* Draw each page band. */
+    /* Visible world Y band for fast culling */
+    const visTop = -offsetY / scale - 40;
+    const visBottom = (h - offsetY) / scale + 40;
+
     for (let i = 0; i < pageCount; i++) {
-      const pageY = i * (PAGE_H + PAGE_GAP);
+      const pageY = i * PITCH;
+      if (pageY + PAGE_H < visTop || pageY > visBottom) continue;
+
+      /* Page shadow & dark paper */
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+      ctx.shadowBlur = 10;
+      ctx.shadowOffsetY = 3;
+      ctx.fillStyle = '#0d111a';
       ctx.fillRect(0, pageY, PAGE_W, PAGE_H);
-    }
-    ctx.shadowColor = 'transparent';
-    ctx.restore();
+      ctx.restore();
 
-    ctx.save();
-    ctx.translate(offsetX, offsetY);
-    ctx.scale(scale, scale);
-
-    ctx.strokeStyle = 'rgba(255,255,255,0.08)';   /* subtle white page border on black paper */
-    ctx.lineWidth = 1 / scale;
-    for (let i = 0; i < pageCount; i++) {
-      const pageY = i * (PAGE_H + PAGE_GAP);
+      /* Paper border & pattern */
+      paintPaperPattern(ctx, pageY, scale);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.lineWidth = 1 / scale;
       ctx.strokeRect(0, pageY, PAGE_W, PAGE_H);
-      ctx.strokeStyle = 'rgba(168,85,247,0.12)';   /* subtle violet inner margin */
-      ctx.setLineDash([6 / scale, 6 / scale]);
-      ctx.strokeRect(40, pageY + 40, PAGE_W - 80, PAGE_H - 80);
-      ctx.setLineDash([]);
-      ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+
+      /* Subtle page number tag */
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
+      ctx.font = `700 ${Math.round(12 / Math.min(1, scale))}px "JetBrains Mono", monospace`;
+      ctx.fillText(`PAGE ${i + 1}`, 16, pageY + PAGE_H - 14);
     }
 
+    /* Strokes */
     for (const s of activeStrokes()) {
       paintStroke(ctx, s);
     }
 
+    /* Active lasso loop */
     if (tool === 'lasso' && lassoRef.current.length > 1) {
       ctx.save();
       ctx.strokeStyle = '#a855f7';
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.1)';
       ctx.lineWidth = 2 / scale;
       ctx.setLineDash([8 / scale, 4 / scale]);
       ctx.beginPath();
@@ -234,23 +426,37 @@ export default function Canvas() {
       ctx.restore();
     }
 
+    /* Selected stroke bounding boxes */
     if (selectedStrokeIds.length > 0) {
       const selected = new Set(selectedStrokeIds);
-      ctx.strokeStyle = '#a855f7';
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
       ctx.lineWidth = 2 / scale;
+      ctx.setLineDash([6 / scale, 4 / scale]);
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
       for (const s of activeStrokes()) {
         if (!selected.has(s.id) || s.points.length === 0) continue;
         const b = strokeBounds(s);
-        ctx.strokeRect(b.x - 6, b.y - 6, b.width + 12, b.height + 12);
+        minX = Math.min(minX, b.x);
+        minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.width);
+        maxY = Math.max(maxY, b.y + b.height);
       }
+      if (minX !== Infinity) {
+        ctx.strokeRect(minX - 10, minY - 10, maxX - minX + 20, maxY - minY + 20);
+      }
+      ctx.restore();
     }
 
     ctx.restore();
-  }, [activeStrokes, layout, pageCount, pageForY, selectedStrokeIds, tool]);
+  }, [activeStrokes, layout, pageCount, paperStyle, selectedStrokeIds, tool]);
 
-  redrawRef.current = draw;
+  /* ---------- sizing & scroll tracking ---------- */
 
-  /* ---------- sizing ---------- */
+  const { spacerW, spacerH } = layout();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -259,10 +465,21 @@ export default function Canvas() {
     ctxRef.current = canvas.getContext('2d');
 
     const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
       const w = box.clientWidth;
       const h = box.clientHeight;
       if (w === 0 || h === 0) return;
+      const rect = box.getBoundingClientRect();
+      const displayScale = rect.width > 0 ? rect.width / w : 1;
+      // webFrame zoom and Windows display scaling both enlarge CSS pixels.
+      // Electron versions differ on whether devicePixelRatio already includes
+      // webFrame zoom, so only add the app zoom when DPR does not appear to
+      // include it. Cap the backing store scale to keep large windows sane.
+      const deviceScale = window.devicePixelRatio || 1;
+      const appZoom = getAppZoomFactor();
+      const zoomAwareDpr = deviceScale >= appZoom * 0.9;
+      const effectiveDpr = zoomAwareDpr ? deviceScale : deviceScale * appZoom;
+      const dpr = Math.min(4, Math.max(1, effectiveDpr * displayScale));
+      renderScaleRef.current = dpr;
       sizeRef.current = { w, h };
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -281,27 +498,35 @@ export default function Canvas() {
     };
   }, [draw]);
 
+  /* Redraw whenever strokes, historyIndex, pageCount, zoom, or selection changes */
   useEffect(() => {
     draw();
-  }, [draw, activeNoteId, pageCount]);
+  }, [draw, activeNoteId, noteStrokes, historyIndex, pageCount, zoom, paperStyle, selectedStrokeIds]);
 
-  /* Track last known stroke length for the active note to detect undo/redo changes. */
-  const [lastStrokeLength, setLastStrokeLength] = useState<number | null>(null);
+  const handleScroll = useCallback(() => {
+    const box = boxRef.current;
+    if (!box) return;
+    scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+    const { scale } = layout();
+    const centerWorldY = (box.scrollTop + box.clientHeight * 0.35 - PADDING - 44) / scale;
+    const p = pageForY(centerWorldY);
+    setCurrentPage(p);
+    draw();
+  }, [draw, layout, pageForY]);
 
-  useEffect(() => {
-    /* v5 subscribe: listener receives only current state; use getState() for prev. */
-    const unsub = useAppStore.subscribe((state) => {
-      const id = state.activeNoteId;
-      const cur = id ? state.notes.find((n) => n.id === id)?.strokes.length ?? 0 : 0;
-      if (cur !== lastStrokeLength) {
-        setLastStrokeLength(cur);
-        draw();
-      }
-    });
-    return unsub;
-  }, [draw, lastStrokeLength]);
+  const jumpToPage = useCallback(
+    (pageIdx: number) => {
+      const box = boxRef.current;
+      if (!box) return;
+      const { scale } = layout();
+      const targetTop = Math.max(0, pageIdx * PITCH * scale);
+      box.scrollTo({ top: targetTop, behavior: 'smooth' });
+      setCurrentPage(pageIdx);
+    },
+    [layout]
+  );
 
-  /* ---------- pinch-to-zoom (iPad / touch) ---------- */
+  /* ---------- pinch-to-zoom ---------- */
   useEffect(() => {
     let initialDistance = 0;
     let initialZoom = 1;
@@ -324,8 +549,7 @@ export default function Canvas() {
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const currentDistance = Math.hypot(dx, dy);
       if (initialDistance > 0) {
-        const scale = currentDistance / initialDistance;
-        const next = Math.max(0.25, Math.min(4, initialZoom * scale));
+        const next = Math.max(0.25, Math.min(4, initialZoom * (currentDistance / initialDistance)));
         if (next !== zoom) setZoom(next);
       }
       e.preventDefault();
@@ -349,70 +573,223 @@ export default function Canvas() {
     };
   }, [zoom, setZoom]);
 
-  /* ---------- pointer handlers ---------- */
+  /* ---------- keyboard shortcuts (Undo / Redo / Delete selection) ---------- */
+  const handleUndoClick = useCallback(() => {
+    const state = useAppStore.getState();
+    const curCount = activeStrokes().length;
+    console.log('[Canvas UI] Undo button clicked', {
+      activeNoteId: state.activeNoteId,
+      historyIndex: state.historyIndex,
+      historyLength: state.history.length,
+      currentStrokeCount: curCount,
+    });
+    const ok = undo();
+    if (ok) {
+      draw();
+      showToast(`Undo (${useAppStore.getState().historyIndex + 1}/${useAppStore.getState().history.length})`);
+    } else {
+      showToast('Nothing to undo');
+    }
+  }, [activeStrokes, undo, draw, showToast]);
+
+  const handleRedoClick = useCallback(() => {
+    const state = useAppStore.getState();
+    const curCount = activeStrokes().length;
+    console.log('[Canvas UI] Redo button clicked', {
+      activeNoteId: state.activeNoteId,
+      historyIndex: state.historyIndex,
+      historyLength: state.history.length,
+      currentStrokeCount: curCount,
+    });
+    const ok = redo();
+    if (ok) {
+      draw();
+      showToast(`Redo (${useAppStore.getState().historyIndex + 1}/${useAppStore.getState().history.length})`);
+    } else {
+      showToast('Nothing to redo');
+    }
+  }, [activeStrokes, redo, draw, showToast]);
+
+  const deleteSelection = useCallback(() => {
+    const sel = new Set(useAppStore.getState().selectedStrokeIds);
+    if (sel.size === 0) return;
+    const next = activeStrokes().filter((s) => !sel.has(s.id));
+    setStrokes(next);
+    setSelectedStrokeIds([]);
+    pushHistory(next);
+    draw();
+  }, [activeStrokes, setStrokes, setSelectedStrokeIds, pushHistory, draw]);
+
+  const duplicateSelection = useCallback(() => {
+    const sel = new Set(useAppStore.getState().selectedStrokeIds);
+    if (sel.size === 0) return;
+    const current = activeStrokes();
+    const copies: Stroke[] = [];
+    const newIds: string[] = [];
+    for (const s of current) {
+      if (!sel.has(s.id)) continue;
+      const nid = newStrokeId();
+      newIds.push(nid);
+      copies.push({
+        ...s,
+        id: nid,
+        points: s.points.map((p) => ({ x: p.x + 24, y: p.y + 24 })),
+      });
+    }
+    const next = [...current, ...copies];
+    setStrokes(next);
+    setSelectedStrokeIds(newIds);
+    pushHistory(next);
+    draw();
+  }, [activeStrokes, setStrokes, setSelectedStrokeIds, pushHistory, draw]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        document.activeElement?.tagName === 'INPUT' ||
+        document.activeElement?.tagName === 'TEXTAREA' ||
+        document.activeElement?.tagName === 'SELECT'
+      ) {
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      const zoomIn = mod && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd');
+      const zoomOut = mod && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract');
+      if (zoomIn || zoomOut) {
+        e.preventDefault();
+        changeZoom(zoomIn ? 0.1 : -0.1);
+      } else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoClick();
+      } else if ((mod && e.key.toLowerCase() === 'y') || (mod && e.shiftKey && e.key.toLowerCase() === 'z')) {
+        e.preventDefault();
+        handleRedoClick();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedStrokeIds.length > 0) {
+        e.preventDefault();
+        deleteSelection();
+      } else if (e.key === 'Escape') {
+        setOpenPopover(null);
+        setSelectedStrokeIds([]);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleUndoClick, handleRedoClick, deleteSelection, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom]);
+
+  /* ---------- pointer drawing / erasing / lasso / shapes / hand ---------- */
+
+  const selectionBounds = useCallback(() => {
+    const sel = new Set(useAppStore.getState().selectedStrokeIds);
+    if (sel.size === 0) return null;
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const s of activeStrokes()) {
+      if (!sel.has(s.id) || s.points.length === 0) continue;
+      const b = strokeBounds(s);
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    if (minX === Infinity) return null;
+    return { x: minX - 10, y: minY - 10, w: maxX - minX + 20, h: maxY - minY + 20 };
+  }, [activeStrokes]);
+
+  const eraseAt = useCallback(
+    (p: PagePoint & { page: number }) => {
+      const state = useAppStore.getState();
+      const strokes = activeStrokes();
+      const radius = Math.max(state.penWidth, 2) * 3 + 8;
+      const next = strokes.filter(
+        (s) => !s.points.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius)
+      );
+      if (next.length !== strokes.length) {
+        erasedChangedRef.current = true;
+        state.setStrokes(next);
+        state.setSelectedStrokeIds([]);
+        draw();
+      }
+    },
+    [activeStrokes, draw]
+  );
 
   const startStroke = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
-      console.log('[Canvas] pointerDown:', e.clientX, e.clientY, 'tool:', tool);
-      if (e.button !== 0) return;
-      const p = toPage(e.clientX, e.clientY);
+    (e: CanvasInputEvent) => {
+      setOpenPopover(null);
+      if (('isPrimary' in e && !e.isPrimary) || e.button !== 0) return;
+      const nativeEvent = 'nativeEvent' in e ? e.nativeEvent : e;
+      const targetIsCanvas = nativeEvent.target === canvasRef.current;
+      const p = toPage(
+        targetIsCanvas ? nativeEvent.offsetX : e.clientX,
+        targetIsCanvas ? nativeEvent.offsetY : e.clientY,
+        targetIsCanvas
+      );
 
-      /* Hand tool — pan the canvas instead of drawing */
       if (tool === 'hand') {
         drawingRef.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
+        if ('pointerId' in e && 'currentTarget' in e) e.currentTarget.setPointerCapture(e.pointerId);
         panRef.current = {
           startX: e.clientX,
           startY: e.clientY,
           scrollLeft: boxRef.current?.scrollLeft ?? 0,
           scrollTop: boxRef.current?.scrollTop ?? 0,
         };
-        e.currentTarget.style.cursor = 'grabbing';
         return;
       }
 
-      if (!inPage(p)) return;
-      e.currentTarget.setPointerCapture(e.pointerId);
+      if (!inPage(p)) {
+        return;
+      }
+      if ('pointerId' in e && 'currentTarget' in e) e.currentTarget.setPointerCapture(e.pointerId);
       drawingRef.current = true;
 
       if (tool === 'lasso') {
+        const box = selectionBounds();
+        if (box && p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h) {
+          lassoDragRef.current = { lastX: p.x, lastY: p.y, moved: false };
+          return;
+        }
+        setSelectedStrokeIds([]);
         lassoRef.current = [{ x: p.x, y: p.y }];
         draw();
         return;
       }
+
       if (tool === 'eraser') {
+        erasedChangedRef.current = false;
         eraseAt(p);
         return;
       }
-      const width = tool === 'highlighter' ? HIGHLIGHTER_WIDTH : penWidth;
+
+      if (tool === 'shapes') {
+        shapeStartRef.current = { x: p.x, y: p.y };
+        const stroke = createStroke(penColor, penWidth, [{ x: p.x, y: p.y }, { x: p.x, y: p.y }], strokeStyle);
+        activeStrokeRef.current = stroke;
+        useAppStore.getState().addStroke(stroke);
+        draw();
+        return;
+      }
+
+      const width =
+        tool === 'highlighter'
+          ? HIGHLIGHTER_WIDTH
+          : tool === 'pencil'
+            ? Math.max(1, penWidth * 0.65)
+            : penWidth;
       const stroke = createStroke(penColor, width, [{ x: p.x, y: p.y }], strokeStyle);
       activeStrokeRef.current = stroke;
       useAppStore.getState().addStroke(stroke);
       draw();
     },
-    [draw, inPage, penColor, penWidth, toPage, tool, strokeStyle]
+    [draw, eraseAt, inPage, penColor, penWidth, selectionBounds, setSelectedStrokeIds, strokeStyle, toPage, tool]
   );
 
-  const eraseAt = useCallback((p: PagePoint & { page: number }) => {
-    const state = useAppStore.getState();
-    const strokes = activeStrokes();
-    const radius = Math.max(state.penWidth, 2) * 3 + 6;
-    const next = strokes.filter(
-      (s) => !s.points.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < radius)
-    );
-    if (next.length !== strokes.length) {
-      state.setStrokes(next);
-      state.setSelectedStrokeIds([]);
-      draw();
-      void pushHistory(next);
-    }
-  }, [activeStrokes, draw, pushHistory]);
-
   const moveStroke = useCallback(
-    (e: React.PointerEvent<HTMLCanvasElement>) => {
+    (e: CanvasInputEvent) => {
       if (!drawingRef.current) return;
 
-      /* Hand tool — pan by scrolling the container */
       if (tool === 'hand' && panRef.current) {
         const box = boxRef.current;
         if (!box) return;
@@ -423,16 +800,51 @@ export default function Canvas() {
         return;
       }
 
-      const p = toPage(e.clientX, e.clientY);
+      const nativeEvent = 'nativeEvent' in e ? e.nativeEvent : e;
+      const targetIsCanvas = nativeEvent.target === canvasRef.current;
+      const p = toPage(
+        targetIsCanvas ? nativeEvent.offsetX : e.clientX,
+        targetIsCanvas ? nativeEvent.offsetY : e.clientY,
+        targetIsCanvas
+      );
+
       if (tool === 'lasso') {
+        if (lassoDragRef.current) {
+          const dx = p.x - lassoDragRef.current.lastX;
+          const dy = p.y - lassoDragRef.current.lastY;
+          if (Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1) {
+            lassoDragRef.current.moved = true;
+            lassoDragRef.current.lastX = p.x;
+            lassoDragRef.current.lastY = p.y;
+            const sel = new Set(useAppStore.getState().selectedStrokeIds);
+            const movedStrokes = activeStrokes().map((s) =>
+              sel.has(s.id)
+                ? { ...s, points: s.points.map((pt) => ({ x: pt.x + dx, y: pt.y + dy })) }
+                : s
+            );
+            useAppStore.getState().setStrokes(movedStrokes);
+            draw();
+          }
+          return;
+        }
         lassoRef.current.push({ x: p.x, y: p.y });
         draw();
         return;
       }
+
       if (tool === 'eraser') {
         eraseAt(p);
         return;
       }
+
+      if (tool === 'shapes' && activeStrokeRef.current && shapeStartRef.current) {
+        const pts = buildShapePoints(shapeKind, shapeStartRef.current, { x: p.x, y: p.y });
+        activeStrokeRef.current = { ...activeStrokeRef.current, points: pts };
+        useAppStore.getState().replaceStroke(activeStrokeRef.current.id, activeStrokeRef.current);
+        draw();
+        return;
+      }
+
       if (!activeStrokeRef.current) return;
       const pts = activeStrokeRef.current.points;
       const last = pts[pts.length - 1];
@@ -443,340 +855,666 @@ export default function Canvas() {
       });
       draw();
     },
-    [draw, eraseAt, toPage, tool]
+    [activeStrokes, draw, eraseAt, shapeKind, toPage, tool]
   );
 
   const endStroke = useCallback(() => {
-    console.log('[Canvas] pointerUp, drawing was:', drawingRef.current);
+    if (!drawingRef.current) return;
     drawingRef.current = false;
-    if (tool === 'lasso' && lassoRef.current.length > 2) {
-      const pts = lassoRef.current;
-      const minX = Math.min(...pts.map((p) => p.x));
-      const maxX = Math.max(...pts.map((p) => p.x));
-      const minY = Math.min(...pts.map((p) => p.y));
-      const maxY = Math.max(...pts.map((p) => p.y));
-      const ids = activeStrokes()
-        .filter((s) => {
-          const b = strokeBounds(s);
-          return !(
-            b.x > maxX ||
-            b.x + b.width < minX ||
-            b.y > maxY ||
-            b.y + b.height < minY
-          );
-        })
-        .map((s) => s.id);
-      setSelectedStrokeIds(ids);
+
+    if (tool === 'hand') {
+      panRef.current = null;
+      return;
     }
-    lassoRef.current = [];
+
+    if (tool === 'lasso') {
+      if (lassoDragRef.current) {
+        if (lassoDragRef.current.moved) {
+          pushHistory(activeStrokes());
+        }
+        lassoDragRef.current = null;
+        draw();
+        return;
+      }
+      if (lassoRef.current.length > 2) {
+        const pts = lassoRef.current;
+        const minX = Math.min(...pts.map((p) => p.x));
+        const maxX = Math.max(...pts.map((p) => p.x));
+        const minY = Math.min(...pts.map((p) => p.y));
+        const maxY = Math.max(...pts.map((p) => p.y));
+        const ids = activeStrokes()
+          .filter((s) => {
+            const b = strokeBounds(s);
+            return !(
+              b.x > maxX ||
+              b.x + b.width < minX ||
+              b.y > maxY ||
+              b.y + b.height < minY
+            );
+          })
+          .map((s) => s.id);
+        setSelectedStrokeIds(ids);
+      }
+      lassoRef.current = [];
+      draw();
+      return;
+    }
+
+    if (tool === 'eraser') {
+      if (erasedChangedRef.current) {
+        pushHistory(activeStrokes());
+        erasedChangedRef.current = false;
+      }
+      draw();
+      return;
+    }
+
     activeStrokeRef.current = null;
-    if (tool !== 'lasso' && tool !== 'hand') {
-      void pushHistory(activeStrokes());
-      maybeAddPage();
-    }
+    shapeStartRef.current = null;
+    pushHistory(activeStrokes());
+    maybeAddPage();
     draw();
-  }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory, maybeAddPage]);
+  }, [activeStrokes, draw, maybeAddPage, pushHistory, setSelectedStrokeIds, tool]);
 
-  /* ---------- hand tool pan state ---------- */
-  const panRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number } | null>(null);
+  useEffect(() => {
+    const onMouseMove = (event: MouseEvent) => {
+      if (drawingRef.current) moveStroke(event);
+    };
+    const onMouseUp = () => endStroke();
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+  }, [endStroke, moveStroke]);
 
-  const undo = useAppStore((s) => s.undo);
-  const redo = useAppStore((s) => s.redo);
-  const [toast, setToast] = useState<string | null>(null);
+  /* ---------- exports / imports / page actions ---------- */
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 1500);
+  const exportCurrentPng = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const link = document.createElement('a');
+    const safeTitle = (activeNote?.title || 'note').replace(/[^a-z0-9_-]/gi, '_');
+    link.download = `${safeTitle}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+    setOpenPopover(null);
+    showToast('View exported as PNG');
   };
 
+  const exportFullPagesPng = () => {
+    const offscreen = document.createElement('canvas');
+    offscreen.width = PAGE_W;
+    offscreen.height = pageCount * PAGE_H + Math.max(0, pageCount - 1) * PAGE_GAP;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#0b101b';
+    ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+    for (let i = 0; i < pageCount; i++) {
+      const py = i * PITCH;
+      ctx.fillStyle = '#0d111a';
+      ctx.fillRect(0, py, PAGE_W, PAGE_H);
+      paintPaperPattern(ctx, py, 1);
+    }
+    for (const s of activeStrokes()) {
+      paintStroke(ctx, s);
+    }
+    const link = document.createElement('a');
+    const safeTitle = (activeNote?.title || 'note').replace(/[^a-z0-9_-]/gi, '_');
+    link.download = `${safeTitle}-all-pages.png`;
+    link.href = offscreen.toDataURL('image/png');
+    link.click();
+    setOpenPopover(null);
+    showToast(`Exported ${pageCount} page(s) as PNG`);
+  };
+
+  const exportNotability = async () => {
+    if (!activeNote) return;
+    setOpenPopover(null);
+    if (window.api?.notabilityExport && window.api?.notabilitySaveExport) {
+      try {
+        const zip = await window.api.notabilityExport([activeNote]);
+        if (zip && zip.length > 0) {
+          const filename = `${(activeNote.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.note`;
+          const res = await window.api.notabilitySaveExport({ buffer: zip, filename });
+          if (res?.ok) showToast('Exported .note');
+        }
+      } catch (err) {
+        console.error('[Canvas] .note export failed:', err);
+        showToast('Export failed');
+      }
+      return;
+    }
+    showToast('.note export requires desktop Electron app');
+  };
+
+  const exportJson = () => {
+    if (!activeNote) return;
+    const data = new Blob(
+      [JSON.stringify({ title: activeNote.title, paperStyle, pageCount, strokes: activeNote.strokes }, null, 2)],
+      { type: 'application/json' }
+    );
+    const link = document.createElement('a');
+    link.download = `${(activeNote.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.json`;
+    link.href = URL.createObjectURL(data);
+    link.click();
+    setOpenPopover(null);
+    showToast('JSON exported');
+  };
+
+  const copySummary = async () => {
+    if (!activeNote) return;
+    const summary = `${activeNote.title} — ${pageCount} page(s), ${activeNote.strokes.length} strokes`;
+    try {
+      await navigator.clipboard.writeText(summary);
+      showToast('Copied note summary');
+    } catch {
+      showToast(summary);
+    }
+    setOpenPopover(null);
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.note')) {
+      showToast('Please select a .note file');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const decoded = window.api?.notabilityImport
+        ? await window.api.notabilityImport(buffer)
+        : decodeNoteFile(buffer);
+      const first = decoded.notes?.[0];
+      if (!first) {
+        showToast('No strokes found in .note file');
+        return;
+      }
+      const newId = addNote({
+        title: first.title || file.name.replace(/\.note$/i, '') || 'Imported Note',
+        folderId: activeNote?.folderId ?? null,
+      });
+      setStrokes(first.strokes ?? []);
+      initHistory(first.strokes ?? []);
+      void db.saveNote({
+        id: newId,
+        title: first.title || file.name.replace(/\.note$/i, ''),
+        strokes: first.strokes ?? [],
+        folderId: activeNote?.folderId ?? null,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      setOpenPopover(null);
+      showToast(`Imported "${file.name}"`);
+    } catch (err) {
+      console.error('[Canvas] import failed:', err);
+      showToast('Import failed');
+    }
+  };
+
+  const handleAddPage = () => {
+    const next = pageCount + 1;
+    setPageCount(next);
+    if (activeNoteId) updateNote(activeNoteId, { pageCount: next });
+    setTimeout(() => jumpToPage(next - 1), 40);
+  };
+
+  const handleClearPage = (pageIdx: number) => {
+    const top = pageIdx * PITCH;
+    const bottom = top + PAGE_H;
+    const next = activeStrokes().filter((s) => !s.points.some((p) => p.y >= top && p.y <= bottom));
+    setStrokes(next);
+    pushHistory(next);
+    showToast(`Cleared Page ${pageIdx + 1}`);
+  };
+
+  const handleDeletePage = (pageIdx: number) => {
+    if (pageCount <= 1) return;
+    const top = pageIdx * PITCH;
+    const bottom = top + PAGE_H;
+    const next = cloneStrokes(
+      activeStrokes().filter((s) => !s.points.some((p) => p.y >= top && p.y <= bottom))
+    ).map((s) => ({
+      ...s,
+      points: s.points.map((p) => (p.y > bottom ? { ...p, y: p.y - PITCH } : p)),
+    }));
+    const nextPages = Math.max(1, pageCount - 1);
+    setStrokes(next);
+    pushHistory(next);
+    setPageCount(nextPages);
+    if (activeNoteId) updateNote(activeNoteId, { pageCount: nextPages });
+    showToast(`Deleted Page ${pageIdx + 1}`);
+  };
+
+  const canUndo = historyIndex > 0;
+  const canRedo = historyIndex < historyLength - 1;
+
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
-      {/* Top-left: glass back button (invisible chrome) */}
-      <button
-        onClick={() => useAppStore.getState().setActiveNote(null)}
-        style={{
-          position: 'absolute',
-          top: 10,
-          left: 10,
-          zIndex: 60,
-          width: 34,
-          height: 34,
-          borderRadius: 10,
-          background: 'rgba(18, 18, 20, 0.6)',
-          backdropFilter: 'blur(12px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          color: 'var(--text-muted)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: 14,
-          boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
-        }}
-        title="Back"
-      >
-        ←
-      </button>
+    <div style={{ flex: 1, display: 'flex', minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".note"
+        style={{ display: 'none' }}
+        onChange={handleImportFile}
+      />
 
-      {/* Top-right: glass action bar (undo / redo / share / more / AI) */}
-      <div
-        style={{
-          position: 'absolute',
-          top: 10,
-          right: 10,
-          zIndex: 60,
-          display: 'flex',
-          gap: 6,
-          background: 'rgba(18, 18, 20, 0.6)',
-          backdropFilter: 'blur(12px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: 10,
-          padding: '4px 6px',
-          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
-        }}
-      >
-        <button
-          onClick={() => {
-            undo();
-            draw();
-          }}
-          title="Undo"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-          }}
-        >
-          ↩
-        </button>
-        <button
-          onClick={() => {
-            redo();
-            draw();
-          }}
-          title="Redo"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-          }}
-        >
-          ↪
-        </button>
-        <button
-          onClick={() => {
-            const canvas = canvasRef.current;
-            if (!canvas) return;
-            const link = document.createElement('a');
-            link.download = `${(notes.find((n) => n.id === activeNoteId)?.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            showToast('PNG exported');
-          }}
-          title="Share (export PNG)"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-          }}
-        >
-          ⤢
-        </button>
-        <button
-          onClick={() => {
-            const note = notes.find((n) => n.id === activeNoteId);
-            if (!note) return;
-            const data = new Blob([JSON.stringify({ title: note.title, strokes: note.strokes }, null, 2)], { type: 'application/json' });
-            const link = document.createElement('a');
-            link.download = `${note.title.replace(/[^a-z0-9_-]/gi, '_')}.json`;
-            link.href = URL.createObjectURL(data);
-            link.click();
-            showToast('JSON exported');
-          }}
-          title="More (export JSON)"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-          }}
-        >
-          ⋯
-        </button>
-        <button
-          onClick={() => {
-            showToast('AI tools coming soon');
-          }}
-          title="AI tools"
-          style={{
-            width: 30,
-            height: 30,
-            borderRadius: 8,
-            background: 'transparent',
-            border: 'none',
-            color: 'var(--border-focus)',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-          }}
-        >
-          ✨
-        </button>
-      </div>
-
-
-      {/* Floating toolkit — docks to fixed edges only (viewport-fixed, outside scroll) */}
-      <FloatingToolkit />
-
-      {/* Page viewport — infinite vertical scroll of A4 pages */}
-      <div
-        ref={boxRef}
-        style={{
-          flex: 1,
-          position: 'relative',
-          minHeight: 0,
-          overflowY: 'auto',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          paddingTop: 0,
-        }}
-      >
-        <canvas
-          ref={canvasRef}
-          className="no-drag"
-          style={{
-            display: 'block',
-            touchAction: 'none',
-            cursor: tool === 'eraser' ? 'cell' : tool === 'lasso' ? 'crosshair' : 'crosshair',
-          }}
-          onPointerDown={startStroke}
-          onPointerMove={moveStroke}
-          onPointerUp={endStroke}
-          onPointerCancel={endStroke}
-          onPointerLeave={endStroke}
-        />
-      </div>
-
-      {/* Footer: zoom % · page · strokes · fit button */}
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 10,
-          left: 0,
-          right: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          padding: '0 16px',
-          zIndex: 60,
-          background: 'rgba(18, 18, 20, 0.6)',
-          backdropFilter: 'blur(12px) saturate(180%)',
-          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
-          border: '1px solid rgba(255, 255, 255, 0.12)',
-          borderRadius: 10,
-          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
-        }}
-      >
+      {/* Main canvas area */}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
+        {/* Top-left: Back + inline editable Note Title */}
         <div
+          className="glass-panel no-drag"
           style={{
+            position: 'absolute',
+            top: 10,
+            left: 12,
+            zIndex: 65,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '4px 10px 4px 6px',
+            borderRadius: 12,
+            maxWidth: 'calc(50% - 20px)',
+          }}
+        >
+          <button
+            onClick={onBack}
+            className="icon-btn"
+            style={{ width: 30, height: 30 }}
+            title="Back to notes"
+          >
+            <Icon name="arrow-left" size={16} />
+          </button>
+
+          {editingTitle ? (
+            <input
+              autoFocus
+              className="input"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => {
+                const clean = titleDraft.trim() || 'Untitled Note';
+                if (activeNoteId) updateNote(activeNoteId, { title: clean });
+                setEditingTitle(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const clean = titleDraft.trim() || 'Untitled Note';
+                  if (activeNoteId) updateNote(activeNoteId, { title: clean });
+                  setEditingTitle(false);
+                } else if (e.key === 'Escape') {
+                  setEditingTitle(false);
+                }
+              }}
+              style={{ padding: '4px 8px', fontSize: 13, width: 180 }}
+            />
+          ) : (
+            <button
+              onClick={() => {
+                setTitleDraft(activeNote?.title || 'Untitled Note');
+                setEditingTitle(true);
+              }}
+              title="Click to rename note"
+              style={{
+                fontSize: 13,
+                fontWeight: 700,
+                color: 'var(--text)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                maxWidth: 200,
+                padding: '4px 6px',
+                borderRadius: 6,
+              }}
+            >
+              {activeNote?.title || 'Untitled Note'}
+            </button>
+          )}
+        </div>
+
+        {/* Top-right: Undo · Redo · Share · More (⋯) · AI · Pages */}
+        <div
+          className="glass-panel no-drag"
+          style={{
+            position: 'absolute',
+            top: 10,
+            right: 12,
+            zIndex: 65,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 4,
+            padding: 4,
+            borderRadius: 12,
+          }}
+        >
+          {/* 1. Undo */}
+          <button
+            onClick={handleUndoClick}
+            disabled={!canUndo}
+            className="icon-btn"
+            title={`Undo (Ctrl+Z) · ${historyIndex}/${Math.max(0, historyLength - 1)}`}
+            aria-label="Undo"
+          >
+            <Icon name="undo" size={16} />
+          </button>
+
+          {/* 2. Redo */}
+          <button
+            onClick={handleRedoClick}
+            disabled={!canRedo}
+            className="icon-btn"
+            title={`Redo (Ctrl+Y) · ${historyIndex}/${Math.max(0, historyLength - 1)}`}
+            aria-label="Redo"
+          >
+            <Icon name="redo" size={16} />
+          </button>
+
+          <div style={{ width: 1, height: 18, background: 'var(--border)', margin: '0 2px' }} />
+
+          {/* 3. Share */}
+          <button
+            onClick={() => setOpenPopover((p) => (p === 'share' ? null : 'share'))}
+            className={`icon-btn ${openPopover === 'share' ? 'active' : ''}`}
+            title="Share & Export"
+            aria-label="Share"
+          >
+            <Icon name="share" size={16} />
+          </button>
+
+          {/* 4. Three dots (More options & settings) */}
+          <button
+            onClick={() => setOpenPopover((p) => (p === 'more' ? null : 'more'))}
+            className={`icon-btn ${openPopover === 'more' ? 'active' : ''}`}
+            title="More options & settings"
+            aria-label="More options"
+          >
+            <Icon name="more" size={16} />
+          </button>
+
+          {/* 5. AI feature */}
+          <button
+            onClick={() => {
+              setOpenPopover(null);
+              setShowPagesSidebar(false);
+              setShowAiSidebar((open) => !open);
+            }}
+            className={`icon-btn ${showAiSidebar ? 'active' : ''}`}
+            title="BitPads AI Study Buddy"
+            aria-label="AI"
+            style={{
+              color: showAiSidebar ? '#facc15' : '#d8b4fe',
+            }}
+          >
+            <Icon name="sparkle" size={16} />
+          </button>
+
+          {/* 6. Pages right sidebar toggle */}
+          <button
+            onClick={() => {
+              setOpenPopover(null);
+              setShowAiSidebar(false);
+              togglePagesSidebar();
+            }}
+            className={`icon-btn ${showPagesSidebar ? 'active' : ''}`}
+            title="Pages sidebar"
+            aria-label="Pages"
+          >
+            <Icon name="pages" size={16} />
+          </button>
+        </div>
+
+        {/* Popover windows below top-right buttons */}
+        {openPopover === 'share' && (
+          <SharePopover
+            onExportPng={exportCurrentPng}
+            onExportFullPng={exportFullPagesPng}
+            onExportNote={() => void exportNotability()}
+            onExportJson={exportJson}
+            onCopySummary={() => void copySummary()}
+          />
+        )}
+
+        {openPopover === 'more' && activeNote && (
+          <MoreOptionsPopover
+            note={activeNote}
+            folders={folders}
+            paperStyle={paperStyle}
+            scanlines={scanlines}
+            onRename={(title) => updateNote(activeNote.id, { title })}
+            onMoveFolder={(folderId) => moveNoteToFolder(activeNote.id, folderId)}
+            onChangePaper={(style) => {
+              updateNote(activeNote.id, { paperStyle: style });
+              showToast(`Paper: ${style}`);
+            }}
+            onToggleScanlines={() => setScanlines(!scanlines)}
+            onImportNoteFile={() => {
+              const input = fileInputRef.current;
+              if (!input) return;
+              input.value = '';
+              input.click();
+            }}
+            onExportNote={() => void exportNotability()}
+            onClearAll={() => {
+              if (window.confirm('Clear all strokes from this note?')) {
+                clearStrokes();
+                setOpenPopover(null);
+                showToast('Note cleared');
+              }
+            }}
+            onDeleteNote={() => {
+              if (window.confirm(`Delete "${activeNote.title || 'Untitled Note'}"?`)) {
+                deleteNote(activeNote.id);
+                setOpenPopover(null);
+                onBack();
+              }
+            }}
+          />
+        )}
+
+        {/* Floating toolkit */}
+        <FloatingToolkit />
+
+        {/* Lasso selection floating actions */}
+        {selectedStrokeIds.length > 0 && (
+          <div
+            className="glass-panel no-drag"
+            style={{
+              position: 'absolute',
+              bottom: 58,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 65,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 10px',
+              borderRadius: 12,
+            }}
+          >
+            <span className="badge-pixel gold">{selectedStrokeIds.length} selected</span>
+            <button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={duplicateSelection}>
+              Duplicate
+            </button>
+            <button className="btn danger" style={{ padding: '5px 10px', fontSize: 12 }} onClick={deleteSelection}>
+              Delete
+            </button>
+            <button
+              className="icon-btn"
+              style={{ width: 28, height: 28 }}
+              onClick={() => setSelectedStrokeIds([])}
+              title="Deselect"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable page viewport */}
+        <div
+          ref={boxRef}
+          onScroll={handleScroll}
+          style={{
+            flex: 1,
+            position: 'relative',
+            minHeight: 0,
+            overflow: 'auto',
+            background: '#0b101b',
+            touchAction: 'none',
+          }}
+        >
+          <div
+            style={{
+              position: 'relative',
+              width: spacerW,
+              height: spacerH,
+            }}
+          >
+            <canvas
+              ref={canvasRef}
+              className="no-drag"
+              onPointerDown={(event) => {
+                if (event.pointerType === 'mouse') return;
+                event.preventDefault();
+                startStroke(event);
+              }}
+              onPointerMove={(event) => { if (event.pointerType !== 'mouse') moveStroke(event); }}
+              onPointerUp={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
+              onPointerCancel={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                startStroke(event);
+              }}
+              style={{
+                position: 'sticky',
+                top: 0,
+                left: 0,
+                display: 'block',
+                touchAction: 'none',
+                cursor:
+                  tool === 'hand'
+                    ? 'grab'
+                    : tool === 'eraser'
+                      ? 'cell'
+                      : tool === 'lasso'
+                        ? 'default'
+                        : 'crosshair',
+              }}
+            />
+          </div>
+        </div>
+
+        {/* Bottom status & zoom pill */}
+        <div
+          className="glass-panel no-drag"
+          style={{
+            position: 'absolute',
+            bottom: 12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 60,
             display: 'flex',
             alignItems: 'center',
             gap: 10,
-            fontSize: 11,
+            padding: '5px 12px',
+            borderRadius: 12,
+            fontSize: 12,
             color: 'var(--text-muted)',
-            fontFamily: 'var(--font-pixel)',
-            fontWeight: 700,
           }}
         >
-          <span>Zoom {Math.round(zoom * 100)}%</span>
+          <button
+            onClick={() => changeZoom(-0.125)}
+            className="icon-btn"
+            style={{ width: 26, height: 26 }}
+            title="Zoom out"
+          >
+            <Icon name="minus" size={13} />
+          </button>
+          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text)', minWidth: 44, textAlign: 'center' }}>
+            {Math.round((zoom / 1.25) * 100)}%
+          </span>
+          <button
+            onClick={() => changeZoom(0.125)}
+            className="icon-btn"
+            style={{ width: 26, height: 26 }}
+            title="Zoom in"
+          >
+            <Icon name="plus" size={13} />
+          </button>
+          <button
+            onClick={() => changeZoom(1.25 - zoom)}
+            style={{
+              padding: '3px 8px',
+              borderRadius: 7,
+              fontSize: 11,
+              fontWeight: 700,
+              fontFamily: 'var(--font-pixel)',
+              background: zoom === 1.25 ? 'rgba(168, 85, 247, 0.22)' : 'var(--surface)',
+              border: zoom === 1.25 ? '1px solid var(--accent)' : '1px solid var(--border)',
+              color: zoom === 1.25 ? '#e9d5ff' : 'var(--text-muted)',
+            }}
+            title="Fit page"
+          >
+            FIT
+          </button>
+
+          <div style={{ width: 1, height: 16, background: 'var(--border)' }} />
+
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+            Page {currentPage + 1}/{pageCount}
+          </span>
           <span>·</span>
-          <span>Page {activeStrokes().length > 0 ? pageCount : 1}</span>
-          <span>·</span>
-          <span>{activeStrokes().length} strokes</span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
+            {noteStrokes.length} strokes
+          </span>
         </div>
-        <button
-          onClick={() => setZoom(1)}
-          title="Fit page to screen"
-          style={{
-            width: 64,
-            height: 28,
-            borderRadius: 6,
-            background: zoom === 1 ? 'rgba(168, 85, 247, 0.2)' : 'transparent',
-            border: zoom === 1 ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-            color: zoom === 1 ? 'var(--border-focus)' : 'var(--text-muted)',
-            cursor: 'pointer',
-            fontSize: 10,
-            fontFamily: 'var(--font-pixel)',
-            fontWeight: 700,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          Fit page
-        </button>
+
+        {/* Toast feedback */}
+        {toast && (
+          <div
+            className="popover-panel"
+            style={{
+              position: 'absolute',
+              top: 58,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              padding: '7px 14px',
+              fontFamily: 'var(--font-pixel)',
+              fontSize: 11,
+              color: 'var(--pixel-yellow)',
+              zIndex: 100,
+              pointerEvents: 'none',
+            }}
+          >
+            {toast}
+          </div>
+        )}
       </div>
 
-      {toast && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 50,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            padding: '8px 14px',
-            borderRadius: 8,
-            background: 'rgba(0, 0, 0, 0.8)',
-            color: '#fff',
-            fontSize: 12,
-            fontFamily: 'var(--font-pixel)',
-            fontWeight: 700,
-            border: '1px solid rgba(255,255,255,0.3)',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
-            zIndex: 100,
-            pointerEvents: 'none',
-            animation: 'bounceIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
-          }}
-        >
-          {toast}
-        </div>
+      {/* Right sidebar: Pages */}
+      {showPagesSidebar && (
+        <PagesSidebar
+          pageCount={pageCount}
+          currentPage={currentPage}
+          strokes={noteStrokes}
+          paperStyle={paperStyle}
+          onSelectPage={jumpToPage}
+          onAddPage={handleAddPage}
+          onClearPage={handleClearPage}
+          onDeletePage={handleDeletePage}
+          onClose={() => setShowPagesSidebar(false)}
+        />
       )}
-     </div>
-   );
- };
+      {showAiSidebar && activeNote && (
+        <AiSidebar
+          note={activeNote}
+          currentPage={currentPage}
+          getCanvasDataUrl={() => canvasRef.current?.toDataURL('image/png') ?? null}
+          onClose={() => setShowAiSidebar(false)}
+        />
+      )}
+    </div>
+  );
+}

@@ -3,7 +3,7 @@
  * The renderer never touches the filesystem directly; every note/folder
  * operation goes through IPC to the main process (local-first, secure by default).
  */
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webFrame } from 'electron';
 
 export type Note = {
   id: string;
@@ -23,6 +23,7 @@ export type Folder = {
 };
 
 const api = {
+  setAppZoom: (factor: number) => webFrame.setZoomFactor(factor),
   /* Folders */
   listFolders: () => ipcRenderer.invoke('folders:list'),
   createFolder: (folder: Partial<Folder> & { title?: string }) =>

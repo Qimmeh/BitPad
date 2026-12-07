@@ -1,13 +1,59 @@
 /* frontend/src/store/useAppStore.ts — global app state (Zustand).
  *
  * Single source of truth for notes, folders, the active note/folder,
- * canvas strokes, and UI state. Local-first: in-memory is authoritative,
- * disk writes are fire-and-forget via Electron IPC.
+ * canvas strokes, undo/redo history, and UI preferences.
+ * Local-first: in-memory is authoritative, disk writes are fire-and-forget.
  */
 import { create } from 'zustand';
-import type { Folder, Note, Stroke } from '@/types';
-import { newStrokeId } from '@/lib/strokes';
+import type { Folder, Note, PaperStyle, ShapeKind, Stroke, ToolId } from '@/types';
+import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
+
+const SCANLINES_KEY = 'bitpad.scanlines';
+const PAPER_KEY = 'bitpad.defaultPaper';
+
+function loadBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = window.localStorage.getItem(key);
+    return v === null ? fallback : v === 'true';
+  } catch {
+    return fallback;
+  }
+}
+
+function loadPaperPref(): PaperStyle {
+  try {
+    const v = window.localStorage.getItem(PAPER_KEY);
+    if (v === 'blank' || v === 'dots' || v === 'ruled' || v === 'grid') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'dots';
+}
+
+function strokesEqual(a: Stroke[], b: Stroke[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const sa = a[i];
+    const sb = b[i];
+    if (
+      sa.id !== sb.id ||
+      sa.color !== sb.color ||
+      sa.width !== sb.width ||
+      sa.style !== sb.style ||
+      sa.points.length !== sb.points.length
+    ) {
+      return false;
+    }
+    for (let j = 0; j < sa.points.length; j++) {
+      if (sa.points[j].x !== sb.points[j].x || sa.points[j].y !== sb.points[j].y) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
 
 interface AppState {
   /* Notes */
@@ -18,14 +64,24 @@ interface AppState {
   isLoading: boolean;
 
   /* Canvas UI */
-  tool: 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand';
+  tool: ToolId;
+  shapeKind: ShapeKind;
   penColor: string;
   penWidth: number;
   isErasing: boolean;
   palette: string[];
   selectedStrokeIds: string[];
 
-  /* Zoom — local canvas zoom, persisted per-app (not per-note). */
+  /* Right sidebar (Pages) & Preferences */
+  showPagesSidebar: boolean;
+  setShowPagesSidebar: (open: boolean) => void;
+  togglePagesSidebar: () => void;
+  scanlines: boolean;
+  setScanlines: (enabled: boolean) => void;
+  defaultPaperStyle: PaperStyle;
+  setDefaultPaperStyle: (style: PaperStyle) => void;
+
+  /* Zoom — local canvas zoom */
   zoom: number;
   setZoom: (z: number) => void;
 
@@ -35,7 +91,7 @@ interface AppState {
   setActiveNote: (id: string | null) => void;
   setActiveFolder: (id: string | null) => void;
   addFolder: (folder: { title?: string }) => string;
-  addNote: (note: { title?: string; folderId?: string | null }) => string;
+  addNote: (note: { title?: string; folderId?: string | null; paperStyle?: PaperStyle }) => string;
   updateNote: (id: string, patch: Partial<Note>) => void;
   updateFolder: (id: string, patch: Partial<Folder>) => void;
   moveNoteToFolder: (noteId: string, folderId: string | null) => void;
@@ -47,31 +103,31 @@ interface AppState {
   removeStroke: (id: string) => void;
   clearStrokes: () => void;
 
-  /* History (undo/redo) — snapshots of the active note's strokes.
-   * Pushed on stroke completion / erase / clear / remove, not mid-draw,
-   * so one undo = one whole stroke, not one pointer sample. */
+  /* History (undo/redo) — snapshots of the active note's strokes. */
   history: Stroke[][];
   historyIndex: number;
   maxHistory: number;
+  initHistory: (strokes: Stroke[]) => void;
   pushHistory: (strokes: Stroke[]) => void;
-  undo: () => void;
-  redo: () => void;
+  undo: () => boolean;
+  redo: () => boolean;
 
   setPen: (color: string, width: number) => void;
-  setTool: (tool: 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand') => void;
+  setTool: (tool: ToolId) => void;
+  setShapeKind: (kind: ShapeKind) => void;
   setSelectedStrokeIds: (ids: string[]) => void;
   setErasing: (enabled: boolean) => void;
   setLoading: (loading: boolean) => void;
+  clearAllData: () => void;
 
-  /* Stroke style — applies to new pen/highlighter strokes. */
+  /* Stroke style — applies to new pen/pencil/highlighter strokes. */
   strokeStyle: 'uniform' | 'pressure' | 'dashed' | 'dotted';
   setStrokeStyle: (style: 'uniform' | 'pressure' | 'dashed' | 'dotted') => void;
 }
 
 const DEFAULT_PALETTE: string[] = [
-  '#D2B48C', '#FFDAB9', '#8B4513', '#2F4F4F', '#DA70D6', '#DEB887', '#5F9EA0',
-  '#6699FF', '#FF69B4', '#ADFF2F', '#1E90FF', '#FFD700', '#FF4500', '#4682B4',
-  '#2E8B57', '#FFB6C1',
+  '#FFFFFF', '#FACC15', '#A855F7', '#34D399', '#38BDF8', '#FB7185', '#FB923C', '#94A3B8',
+  '#D2B48C', '#FFDAB9', '#6699FF', '#FF69B4', '#ADFF2F', '#1E90FF', '#FF4500', '#2E8B57',
 ];
 
 export const useAppStore = create<AppState>((set, get) => ({
@@ -81,14 +137,39 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeFolderId: null,
   isLoading: true,
   tool: 'pen',
-  penColor: '#111827',
-  penWidth: 8,
+  shapeKind: 'rect',
+  penColor: '#FFFFFF',
+  penWidth: 6,
   isErasing: false,
   palette: DEFAULT_PALETTE,
   selectedStrokeIds: [],
 
+  showPagesSidebar: false,
+  setShowPagesSidebar: (open) => set({ showPagesSidebar: open }),
+  togglePagesSidebar: () => set((s) => ({ showPagesSidebar: !s.showPagesSidebar })),
+
+  scanlines: loadBoolPref(SCANLINES_KEY, false),
+  setScanlines: (enabled) => {
+    try {
+      window.localStorage.setItem(SCANLINES_KEY, String(enabled));
+    } catch {
+      /* ignore */
+    }
+    set({ scanlines: enabled });
+  },
+
+  defaultPaperStyle: loadPaperPref(),
+  setDefaultPaperStyle: (style) => {
+    try {
+      window.localStorage.setItem(PAPER_KEY, style);
+    } catch {
+      /* ignore */
+    }
+    set({ defaultPaperStyle: style });
+  },
+
   /* Zoom */
-  zoom: 1,
+  zoom: 1.25,
 
   /* Stroke style */
   strokeStyle: 'uniform',
@@ -102,7 +183,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setFolders: (folders) => set({ folders }),
 
-  setActiveNote: (id) => set({ activeNoteId: id }),
+  setActiveNote: (id) => set({ activeNoteId: id, selectedStrokeIds: [] }),
 
   setActiveFolder: (id) => set({ activeFolderId: id }),
 
@@ -122,15 +203,17 @@ export const useAppStore = create<AppState>((set, get) => ({
     return id;
   },
 
-  addNote: (note: { title?: string; folderId?: string | null }) => {
+  addNote: (note: { title?: string; folderId?: string | null; paperStyle?: PaperStyle }) => {
     const id = newStrokeId();
     const full: Note = {
       id,
-      title: note.title ?? 'Untitled',
+      title: note.title ?? 'Untitled Note',
       strokes: [],
       updatedAt: Date.now(),
       createdAt: Date.now(),
       folderId: note.folderId ?? null,
+      paperStyle: note.paperStyle ?? get().defaultPaperStyle,
+      pageCount: 1,
     };
     set((state) => ({
       notes: [full, ...state.notes],
@@ -138,9 +221,10 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeFolderId: note.folderId ?? null,
       history: [[]],
       historyIndex: 0,
+      selectedStrokeIds: [],
     }));
     /* Persist to disk (local-first). Fire-and-forget. */
-    void db.createNote({ id, title: note.title, folderId: full.folderId }).catch(
+    void db.createNote({ id, title: full.title, folderId: full.folderId }).catch(
       (err) => console.error('[bitpad] failed to persist new note:', err)
     );
     return id;
@@ -193,7 +277,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       const notes = state.notes.filter((n) => n.id !== id);
       return {
         notes,
-        activeNoteId: state.activeNoteId === id ? (notes[0]?.id ?? null) : state.activeNoteId,
+        activeNoteId: state.activeNoteId === id ? null : state.activeNoteId,
+        selectedStrokeIds: [],
       };
     });
     void db.deleteNote(id).catch((err) =>
@@ -285,7 +370,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       ),
     }));
     const strokes = get().notes.find((n) => n.id === noteId)?.strokes ?? [];
-    void get().pushHistory(strokes);
+    get().pushHistory(strokes);
   },
 
   clearStrokes: () => {
@@ -295,54 +380,126 @@ export const useAppStore = create<AppState>((set, get) => ({
       notes: state.notes.map((n) =>
         n.id === id ? { ...n, strokes: [], updatedAt: Date.now() } : n
       ),
+      selectedStrokeIds: [],
     }));
-    void get().pushHistory([]);
+    get().pushHistory([]);
+  },
+
+  initHistory: (strokes) => {
+    const snapshot = cloneStrokes(strokes);
+    console.log('[History] initHistory:', {
+      activeNoteId: get().activeNoteId,
+      strokeCount: snapshot.length,
+    });
+    set({
+      history: [snapshot],
+      historyIndex: 0,
+      selectedStrokeIds: [],
+    });
   },
 
   pushHistory: (strokes) => {
-    set((state) => {
-      const next = state.history.slice(0, state.historyIndex + 1);
-      next.push(strokes);
-      if (next.length > state.maxHistory) next.shift();
-      return {
-        history: next,
-        historyIndex: next.length - 1,
-      };
+    const snapshot = cloneStrokes(strokes);
+    const { history, historyIndex, maxHistory, activeNoteId } = get();
+    const current = history[historyIndex] ?? [];
+    if (strokesEqual(current, snapshot)) {
+      console.log('[History] pushHistory skipped (snapshot unchanged)', {
+        activeNoteId,
+        historyIndex,
+        historyLength: history.length,
+        strokeCount: snapshot.length,
+      });
+      return;
+    }
+    const next = history.slice(0, historyIndex + 1);
+    next.push(snapshot);
+    if (next.length > maxHistory) next.shift();
+    const nextIndex = next.length - 1;
+    console.log('[History] pushHistory committed:', {
+      activeNoteId,
+      prevIndex: historyIndex,
+      newIndex: nextIndex,
+      historyLength: next.length,
+      strokeCount: snapshot.length,
+    });
+    set({
+      history: next,
+      historyIndex: nextIndex,
     });
   },
 
   undo: () => {
-    const id = get().activeNoteId;
-    if (!id) return;
-    set((state) => {
-      if (state.historyIndex <= 0) return state;
-      const nextIndex = state.historyIndex - 1;
-      return {
-        historyIndex: nextIndex,
-        notes: state.notes.map((n) =>
-          n.id === id
-            ? { ...n, strokes: state.history[nextIndex], updatedAt: Date.now() }
-            : n
-        ),
-      };
+    const state = get();
+    const id = state.activeNoteId;
+    if (!id) {
+      console.warn('[Undo] failed: no activeNoteId');
+      return false;
+    }
+    const currentNote = state.notes.find((n) => n.id === id);
+    const beforeCount = currentNote?.strokes.length ?? 0;
+    console.log('[Undo] invoked:', {
+      activeNoteId: id,
+      historyIndex: state.historyIndex,
+      historyLength: state.history.length,
+      strokesBefore: beforeCount,
     });
+    if (state.historyIndex <= 0) {
+      console.log('[Undo] blocked: already at oldest history snapshot (historyIndex=0)');
+      return false;
+    }
+    const nextIndex = state.historyIndex - 1;
+    const restored = cloneStrokes(state.history[nextIndex] ?? []);
+    set({
+      historyIndex: nextIndex,
+      selectedStrokeIds: [],
+      notes: state.notes.map((n) =>
+        n.id === id ? { ...n, strokes: restored, updatedAt: Date.now() } : n
+      ),
+    });
+    console.log('[Undo] success:', {
+      activeNoteId: id,
+      historyIndex: `${state.historyIndex} -> ${nextIndex}`,
+      historyLength: state.history.length,
+      strokes: `${beforeCount} -> ${restored.length}`,
+    });
+    return true;
   },
 
   redo: () => {
-    const id = get().activeNoteId;
-    if (!id) return;
-    set((state) => {
-      if (state.historyIndex >= state.history.length - 1) return state;
-      const nextIndex = state.historyIndex + 1;
-      return {
-        historyIndex: nextIndex,
-        notes: state.notes.map((n) =>
-          n.id === id
-            ? { ...n, strokes: state.history[nextIndex], updatedAt: Date.now() }
-            : n
-        ),
-      };
+    const state = get();
+    const id = state.activeNoteId;
+    if (!id) {
+      console.warn('[Redo] failed: no activeNoteId');
+      return false;
+    }
+    const currentNote = state.notes.find((n) => n.id === id);
+    const beforeCount = currentNote?.strokes.length ?? 0;
+    console.log('[Redo] invoked:', {
+      activeNoteId: id,
+      historyIndex: state.historyIndex,
+      historyLength: state.history.length,
+      strokesBefore: beforeCount,
     });
+    if (state.historyIndex >= state.history.length - 1) {
+      console.log('[Redo] blocked: already at newest history snapshot');
+      return false;
+    }
+    const nextIndex = state.historyIndex + 1;
+    const restored = cloneStrokes(state.history[nextIndex] ?? []);
+    set({
+      historyIndex: nextIndex,
+      selectedStrokeIds: [],
+      notes: state.notes.map((n) =>
+        n.id === id ? { ...n, strokes: restored, updatedAt: Date.now() } : n
+      ),
+    });
+    console.log('[Redo] success:', {
+      activeNoteId: id,
+      historyIndex: `${state.historyIndex} -> ${nextIndex}`,
+      historyLength: state.history.length,
+      strokes: `${beforeCount} -> ${restored.length}`,
+    });
+    return true;
   },
 
   setPen: (color, width) => set({ penColor: color, penWidth: width, isErasing: false }),
@@ -353,19 +510,20 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({
       tool,
       isErasing: tool === 'eraser',
-      selectedStrokeIds: [], /* switching tools clears any lasso selection */
+      selectedStrokeIds: [],
     }),
+
+  setShapeKind: (shapeKind) => set({ shapeKind }),
 
   setSelectedStrokeIds: (ids) => set({ selectedStrokeIds: ids }),
 
   setErasing: (enabled) => set({ isErasing: enabled }),
 
-  setZoom: (z) => set({ zoom: Math.max(0.25, Math.min(4, z)) }),
+  setZoom: (z) => set({ zoom: Math.max(0.25, Math.min(4, Number(z.toFixed(2)))) }),
 
   setLoading: (loading) => set({ isLoading: loading }),
 
-  /* Wipe every note + folder from memory and persistence. Useful to start
-   * from a clean slate. Fire-and-forget for the persistence layer. */
+  /* Wipe every note + folder from memory and persistence. */
   clearAllData: () => {
     (async () => {
       try {
@@ -384,6 +542,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       activeFolderId: null,
       history: [[]],
       historyIndex: 0,
+      selectedStrokeIds: [],
     });
   },
-  }));
+}));

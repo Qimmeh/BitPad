@@ -1,23 +1,28 @@
-/* frontend/src/components/Gallery.tsx — Gallery view: notes with stroke-rendered thumbnails */
-import { useCallback, useEffect, useRef } from 'react';
+/* frontend/src/components/Gallery.tsx — Codédex-styled stroke gallery. */
+import { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import { db } from '@/lib/db';
+import Icon from '@/components/Icon';
+import { A4 } from '@/types';
 import type { Note, Stroke } from '@/types';
 
-const THUMB_W = 160;
-const THUMB_H = 120;
-const PAD = 10;
+const THUMB_W = 240;
+const THUMB_H = 170;
+const PAD = 14;
 
-/* Render a note's strokes into a small PNG data URL for the gallery card. */
 export function renderThumbnail(strokes: Stroke[]): string {
   const canvas = document.createElement('canvas');
   canvas.width = THUMB_W;
   canvas.height = THUMB_H;
   const ctx = canvas.getContext('2d');
   if (!ctx) return canvas.toDataURL();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = '#0d111a';
   ctx.fillRect(0, 0, THUMB_W, THUMB_H);
 
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const s of strokes) {
     for (const p of s.points) {
       minX = Math.min(minX, p.x);
@@ -26,7 +31,18 @@ export function renderThumbnail(strokes: Stroke[]): string {
       maxY = Math.max(maxY, p.y);
     }
   }
-  if (minX === Infinity) return canvas.toDataURL(); // empty note → black card
+  if (minX === Infinity) {
+    /* Subtle grid placeholder on empty note */
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.lineWidth = 1;
+    for (let x = 24; x < THUMB_W; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, THUMB_H);
+      ctx.stroke();
+    }
+    return canvas.toDataURL();
+  }
 
   const width = maxX - minX || 1;
   const height = maxY - minY || 1;
@@ -38,14 +54,22 @@ export function renderThumbnail(strokes: Stroke[]): string {
   ctx.translate(dx, dy);
   ctx.scale(scale, scale);
   for (const s of strokes) {
-    if (s.points.length < 2) continue;
+    if (s.points.length === 0) continue;
+    ctx.strokeStyle = s.color;
+    ctx.fillStyle = s.color;
+    ctx.globalAlpha = s.width >= 18 ? 0.4 : 1;
+    if (s.points.length === 1) {
+      ctx.beginPath();
+      ctx.arc(s.points[0].x, s.points[0].y, Math.max(2, s.width / 2), 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
     ctx.beginPath();
     ctx.moveTo(s.points[0].x, s.points[0].y);
     for (let i = 1; i < s.points.length; i++) {
       ctx.lineTo(s.points[i].x, s.points[i].y);
     }
-    ctx.strokeStyle = s.color;
-    ctx.lineWidth = Math.max(1, s.width * scale);
+    ctx.lineWidth = Math.max(1.5 / scale, s.width);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.stroke();
@@ -57,143 +81,130 @@ export function renderThumbnail(strokes: Stroke[]): string {
 export default function Gallery({
   notes,
   onSelect,
+  onNewNote,
 }: {
   notes: Note[];
   onSelect: (id: string | null) => void;
+  onNewNote: () => void;
 }) {
-  const { setStrokes, setActiveNote } = useAppStore();
-  const thumbs = useRef<Map<string, string>>(new Map());
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [strokeCounts, setStrokeCounts] = useState<Record<string, number>>({});
 
-  const renderThumb = useCallback((note: Note) => {
-    const cached = thumbs.current.get(note.id);
-    if (cached) return cached;
-    const url = renderThumbnail(note.strokes);
-    thumbs.current.set(note.id, url);
-    return url;
-  }, []);
-
-  /* Drop cached thumbnails when a note's strokes change. */
   useEffect(() => {
-    for (const note of notes) {
-      thumbs.current.set(note.id, renderThumbnail(note.strokes));
-    }
+    let cancelled = false;
+    (async () => {
+      const nextUrls: Record<string, string> = {};
+      const nextCounts: Record<string, number> = {};
+      const mem = useAppStore.getState().notes;
+      for (const n of notes) {
+        const cached = mem.find((x) => x.id === n.id);
+        let strokes = cached?.strokes ?? [];
+        if (strokes.length === 0) {
+          try {
+            const full = await db.getNote(n.id);
+            strokes = full?.strokes ?? [];
+          } catch {
+            strokes = [];
+          }
+        }
+        nextUrls[n.id] = renderThumbnail(strokes);
+        nextCounts[n.id] = strokes.length;
+      }
+      if (!cancelled) {
+        setPreviews(nextUrls);
+        setStrokeCounts(nextCounts);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [notes]);
 
-  const handleSelect = (note: Note) => {
-    setActiveNote(note.id);
-    setStrokes(note.strokes || []);
-    onSelect(note.id);
-  };
-
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        background: 'var(--bg)',
-        color: 'var(--text)',
-        overflow: 'hidden',
-        fontFamily: 'Courier New, monospace',
-      }}
-    >
-      <header
-        style={{
-          height: 56,
-          background: 'var(--bg)',
-          borderBottom: '2px solid var(--surface)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '0 20px',
-          flexShrink: 0,
-        }}
-      >
-        <div style={{ fontWeight: 800, letterSpacing: 1, fontSize: 16, fontFamily: 'Courier New, monospace' }}>Gallery</div>
-        <div style={{ flex: 1 }}></div>
-      </header>
+    <div style={{ flex: 1, overflowY: 'auto', padding: '28px 36px 48px', background: 'var(--bg)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
+        <h1 style={{ fontFamily: 'var(--font-pixel)', fontSize: 22, letterSpacing: 0.4 }}>
+          Gallery
+        </h1>
+        <span className="badge-pixel">{notes.length} artworks</span>
+        <div style={{ flex: 1 }} />
+        <button className="btn primary" onClick={onNewNote}>
+          <Icon name="plus" size={14} /> New Note
+        </button>
+      </div>
 
-      <main
-        style={{
-          flex: 1,
-          padding: 24,
-          overflowY: 'auto',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
-          gap: 20,
-        }}
-      >
-        {notes.length === 0 ? (
-          <div
-            style={{
-              gridColumn: '1 / -1',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 12,
-              padding: '80px 24px',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <div style={{ fontSize: 48 }}>🖼️</div>
-            <div style={{ fontWeight: 800, fontSize: 16, color: 'var(--text)' }}>No notes yet</div>
-            <div style={{ fontSize: 12, color: 'var(--text-muted)', textAlign: 'center', maxWidth: 300 }}>
-              Draw something to see it appear here.
-            </div>
+      {notes.length === 0 ? (
+        <div
+          className="card"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 12,
+            padding: '56px 24px',
+            color: 'var(--text-muted)',
+            textAlign: 'center',
+          }}
+        >
+          <Icon name="grid" size={38} color="var(--text-dim)" />
+          <div style={{ fontWeight: 700, fontSize: 16, color: 'var(--text)' }}>Gallery is empty</div>
+          <div style={{ fontSize: 13, maxWidth: 320 }}>
+            Draw on any canvas and your stroke previews will appear here automatically.
           </div>
-        ) : (
-          notes.map((note: Note) => (
+          <button className="btn primary" onClick={onNewNote}>
+            <Icon name="plus" size={14} /> Create First Note
+          </button>
+        </div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(220px, 100%), 1fr))',
+            gap: 18,
+          }}
+        >
+          {notes.map((note) => (
             <button
               key={note.id}
-              onClick={() => handleSelect(note)}
+              className="card"
+              onClick={() => onSelect(note.id)}
               style={{
+                padding: 12,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 10,
-                padding: 12,
-                background: 'var(--surface)',
-                border: '2px solid var(--border)',
-                borderRadius: 6,
-                color: 'var(--text)',
-                cursor: 'pointer',
-                transition: 'all 0.15s',
+                textAlign: 'left',
               }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-focus)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; }}
             >
               <div
                 style={{
-                  height: 120,
                   width: '100%',
-                  borderRadius: 4,
+                  aspectRatio: `${A4.width} / ${A4.height}`,
+                  maxHeight: 168,
+                  borderRadius: 9,
                   overflow: 'hidden',
-                  background: '#ffffff',
+                  border: '1px solid var(--border)',
+                  background: '#0d111a',
                 }}
               >
-                <img
-                  src={renderThumb(note)}
-                  alt={`${note.title || 'Untitled'} thumbnail`}
-                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                />
+                {previews[note.id] && (
+                  <img
+                    src={previews[note.id]}
+                    alt={`${note.title || 'Untitled Note'} preview`}
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                  />
+                )}
               </div>
-              <div
-                style={{
-                  fontWeight: 800,
-                  fontSize: 15,
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-              >
-                {note.title || 'Untitled'}
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                {new Date(note.updatedAt).toLocaleDateString()}
+              <div>
+                <div className="card-title">{note.title || 'Untitled Note'}</div>
+                <div className="card-meta" style={{ marginTop: 2 }}>
+                  {new Date(note.updatedAt).toLocaleDateString()} · {strokeCounts[note.id] ?? note.strokes.length} strokes
+                </div>
               </div>
             </button>
-          ))
-        )}
-      </main>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

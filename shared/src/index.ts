@@ -1,5 +1,18 @@
 // shared/src/index.ts — shared types between frontend (renderer) and backend (electron)
 
+export type PaperStyle = 'blank' | 'dots' | 'ruled' | 'grid';
+export type ToolId = 'pen' | 'pencil' | 'highlighter' | 'eraser' | 'lasso' | 'hand' | 'shapes' | 'text';
+export type ShapeKind = 'line' | 'rect' | 'circle' | 'arrow';
+
+export type TextBox = {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  fontSize: number;
+};
+
 export type Stroke = {
   id: string;
   color: string;
@@ -24,9 +37,12 @@ export type Note = {
   id: string;
   title: string;
   strokes: Stroke[];
+  texts?: TextBox[];
   updatedAt: number;
   createdAt: number;
   folderId: string | null; /* null = top-level (unfiled) */
+  paperStyle?: PaperStyle;
+  pageCount?: number;
 };
 
 /* A4 page geometry at 96 CSS px per inch (210 × 297 mm). The canvas is laid

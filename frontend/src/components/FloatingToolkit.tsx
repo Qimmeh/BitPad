@@ -1,103 +1,115 @@
-/* frontend/src/components/FloatingToolkit.tsx — Notability-style toolkit, exact layout.
- *
- * Row 1 (top): scrollable tool picker (pen / pencil / highlighter / eraser / lasso …)
- *   with a › arrow to page to more tools.
- * Row 2 (bottom): 7 distinct color dots | 3 size circles (visual sizes, no numbers)
- *   | ~ stroke-style button.
- *   Tapping a size preset opens a fine-tune slider below it: a line that grows from
- *   smallest (left) to biggest (right), with a bubble showing the current size.
- *   Auto-hides after 1.5s unless the user is actively adjusting it.
- *   Tapping ~ opens a line-style picker popup for 1.5s+.
- *
- * Docking behavior (matches Notability):
- *   • Long-press the drag handle for ~1s to pick the toolkit up.
- *   • While dragging, 4 slot indicators appear (top / right / bottom / left).
- *   • Release to snap to the nearest edge slot; dragging in the middle bounces back.
- * Rows are horizontally scrollable (finger scroll on iPad/phone, mouse wheel on desktop).
- */
+/* frontend/src/components/FloatingToolkit.tsx — Dockable Codédex-styled drawing toolkit. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
+import Icon from '@/components/Icon';
+import type { IconName } from '@/components/Icon';
+import type { ShapeKind, ToolId } from '@/types';
 
 type Dock = 'top' | 'bottom' | 'left' | 'right';
 
-type ToolItem = {
-  id: 'pen' | 'pencil' | 'highlighter' | 'eraser' | 'lasso' | 'text' | 'shapes' | 'media';
-  icon: string;
-  label: string;
-};
-
-const TOOLS: ToolItem[] = [
-  { id: 'pen', icon: '✒️', label: 'Pen' },
-  { id: 'pencil', icon: '✏️', label: 'Pencil' },
-  { id: 'highlighter', icon: '🖍️', label: 'Highlighter' },
-  { id: 'eraser', icon: '🧽', label: 'Eraser' },
-  { id: 'lasso', icon: '🔗', label: 'Lasso' },
-  { id: 'text', icon: 'Tt', label: 'Text' },
-  { id: 'shapes', icon: '⬜', label: 'Shapes' },
-  { id: 'media', icon: '+', label: 'Media' },
+const TOOLS: { id: ToolId; icon: IconName; label: string }[] = [
+  { id: 'pen', icon: 'pen', label: 'Pen' },
+  { id: 'pencil', icon: 'pencil', label: 'Pencil' },
+  { id: 'highlighter', icon: 'highlighter', label: 'Highlighter' },
+  { id: 'eraser', icon: 'eraser', label: 'Eraser' },
+  { id: 'lasso', icon: 'lasso', label: 'Lasso (select & move)' },
+  { id: 'shapes', icon: 'shapes', label: 'Shapes' },
+  { id: 'hand', icon: 'hand', label: 'Hand (pan)' },
 ];
 
-const TOOLBAR_W = 44;   // width of layer 1 strip (vertical dock)
-const DOCK_THRESHOLD = 70; // px from an edge to snap-dock
-const BOUNCE_MS = 220;   // bounce-back animation duration
-const LONG_PRESS_MS = 900; // hold time before the toolkit becomes movable
-const POPUP_HIDE_MS = 1500; // popup auto-hide delay
-
-/* 7 distinct colors — first is white for dark mode, rest are clearly different hues. */
 const COLORS: string[] = [
-  '#FFFFFF',  // white
-  '#FF4500',  // orange-red
-  '#FFA500',  // orange
-  '#00CC66',  // emerald green
-  '#4169E1',  // royal blue
-  '#9932CC',  // dark orchid purple
-  '#FF1493',  // deep pink
+  '#FFFFFF',
+  '#FACC15',
+  '#A855F7',
+  '#34D399',
+  '#38BDF8',
+  '#FB7185',
+  '#FB923C',
 ];
 
-/* 3 visual size presets — small dot / medium circle / large circle (no numbers).
- * Diameters match Notability: clearly visible but not huge. */
-const SIZE_PRESETS = [6, 10, 14];
+const DEFAULT_SIZE_PRESETS = [3, 8, 14];
 
 type StrokeStyleId = 'uniform' | 'pressure' | 'dashed' | 'dotted';
-const STROKE_STYLES: { id: StrokeStyleId; label: string }[] = [
-  { id: 'uniform', label: '─' },
-  { id: 'pressure', label: '▰▱' },
-  { id: 'dashed', label: '- -' },
-  { id: 'dotted', label: '···' },
+const STROKE_STYLES: { id: StrokeStyleId; label: string; preview: string }[] = [
+  { id: 'uniform', label: 'Solid', preview: '────' },
+  { id: 'pressure', label: 'Taper', preview: '▬▬▬▪' },
+  { id: 'dashed', label: 'Dashed', preview: '─ ─ ─' },
+  { id: 'dotted', label: 'Dotted', preview: '•••••' },
 ];
+
+const SHAPE_KINDS: { id: ShapeKind; label: string }[] = [
+  { id: 'line', label: 'Line' },
+  { id: 'rect', label: 'Rect' },
+  { id: 'circle', label: 'Circle' },
+  { id: 'arrow', label: 'Arrow' },
+];
+
+const DOCK_THRESHOLD = 90;
+const POPUP_HIDE_MS = 2000;
 
 export default function FloatingToolkit() {
   const tool = useAppStore((s) => s.tool);
+  const shapeKind = useAppStore((s) => s.shapeKind);
   const penColor = useAppStore((s) => s.penColor);
   const penWidth = useAppStore((s) => s.penWidth);
   const strokeStyle = useAppStore((s) => s.strokeStyle);
   const setTool = useAppStore((s) => s.setTool);
+  const setShapeKind = useAppStore((s) => s.setShapeKind);
   const setPen = useAppStore((s) => s.setPen);
   const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
-  const zoom = useAppStore((s) => s.zoom);
-  const setZoom = useAppStore((s) => s.setZoom);
 
-  /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  const [origin, setOrigin] = useState({ x: 0, y: 0, dock: 'top' as Dock });
+  const [pos, setPos] = useState({ x: 0, y: 8 });
   const [isDragging, setIsDragging] = useState(false);
   const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
 
-  /* ---------- popups ---------- */
   const [showSizeSlider, setShowSizeSlider] = useState(false);
-  const [sliderValue, setSliderValue] = useState(penWidth);
+  const [editingPresetIndex, setEditingPresetIndex] = useState<number | null>(null);
   const [isAdjusting, setIsAdjusting] = useState(false);
-
   const [showStylePicker, setShowStylePicker] = useState(false);
-  const [showMoreTools, setShowMoreTools] = useState(false);
+  const [showShapePicker, setShowShapePicker] = useState(false);
+  const [sizePresets, setSizePresets] = useState<number[]>(() => {
+    try {
+      const stored = JSON.parse(localStorage.getItem('bitpads-stroke-presets') || 'null');
+      return Array.isArray(stored) && stored.length === 3
+        ? stored.map((value) => Math.max(1, Math.min(18, Number(value) || 1)))
+        : DEFAULT_SIZE_PRESETS;
+    } catch {
+      return DEFAULT_SIZE_PRESETS;
+    }
+  });
 
-  /* Sync slider value when store width changes externally. */
-  useEffect(() => {
-    setSliderValue(penWidth);
-  }, [penWidth]);
+  const setSizePreset = (index: number, size: number) => {
+    const next = [...sizePresets];
+    next[index] = Math.max(1, Math.min(18, Math.round(size)));
+    setSizePresets(next);
+    localStorage.setItem('bitpads-stroke-presets', JSON.stringify(next));
+  };
 
-  /* Auto-hide popups after POPUP_HIDE_MS unless user is actively adjusting. */
+  const editSizePreset = (index: number) => {
+    setEditingPresetIndex(index);
+    setPen(penColor, sizePresets[index]);
+    setShowSizeSlider(true);
+    setShowStylePicker(false);
+  };
+
+  const dockRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+    dock: Dock;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    origLeft: 0,
+    origTop: 0,
+    dock: 'top',
+  });
+
   useEffect(() => {
     if (!showSizeSlider || isAdjusting) return;
     const t = setTimeout(() => setShowSizeSlider(false), POPUP_HIDE_MS);
@@ -106,763 +118,153 @@ export default function FloatingToolkit() {
 
   useEffect(() => {
     if (!showStylePicker) return;
-    const t = setTimeout(() => setShowStylePicker(false), POPUP_HIDE_MS + 500);
+    const t = setTimeout(() => setShowStylePicker(false), POPUP_HIDE_MS + 400);
     return () => clearTimeout(t);
   }, [showStylePicker]);
 
-  const handlePreset = (size: number) => {
-    setPen(penColor, size);
-    setSliderValue(size);
-    setShowSizeSlider(true);
-    setIsAdjusting(false);
+  useEffect(() => {
+    if (tool !== 'shapes') setShowShapePicker(false);
+  }, [tool]);
+
+  const containerSize = () => {
+    const parent = dockRef.current?.parentElement;
+    return {
+      W: parent?.clientWidth || window.innerWidth,
+      H: parent?.clientHeight || window.innerHeight,
+    };
   };
 
-  const handleStyle = (id: StrokeStyleId) => {
-    setStrokeStyle(id);
-    setShowStylePicker(true);
-  };
-
-  /* ---------- drag state ---------- */
-  const dragStartRef = useRef({ x: 0, y: 0, screenX: 0, screenY: 0 });
-  const dockRef = useRef<HTMLDivElement>(null);
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const dragReadyRef = useRef(false);
-
-  /* Docked position for a given dock side. */
-  const dockedPosition = useCallback((): { x: number; y: number } => {
-    if (!dockRef.current) return { x: 0, y: 0 };
-    const { innerWidth: W, innerHeight: H } = window;
+  const computeDockPos = useCallback((targetDock: Dock): { x: number; y: number } => {
     const el = dockRef.current;
+    if (!el) return { x: 16, y: 8 };
+    const { W, H } = containerSize();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
-    const pad = 12;
-
-    switch (dock) {
+    switch (targetDock) {
       case 'top':
-        return { x: (W - w) / 2, y: pad };
+        return { x: Math.max(12, (W - w) / 2), y: 8 };
       case 'bottom':
-        return { x: (W - w) / 2, y: H - h - pad };
+        return { x: Math.max(12, (W - w) / 2), y: Math.max(58, H - h - 56) };
       case 'left':
-        return { x: pad, y: (H - h) / 2 };
+        return { x: 12, y: Math.max(58, (H - h) / 2) };
       case 'right':
-        return { x: W - w - pad, y: (H - h) / 2 };
+        return { x: Math.max(12, W - w - 12), y: Math.max(58, (H - h) / 2) };
     }
-  }, [dock]);
+  }, []);
 
-  /* Initialize toolkit at docked position on mount so it doesn't start at top-left corner. */
   useLayoutEffect(() => {
-    setPos(dockedPosition());
-  }, [dockedPosition]);
+    setPos(computeDockPos(dock));
+  }, [dock, computeDockPos, tool]);
 
-  /* Slot positions used to render the 4 indicators while dragging. */
-  const slotPositions = useCallback((): { dock: Dock; x: number; y: number }[] => {
-    if (!dockRef.current) return [];
-    const { innerWidth: W, innerHeight: H } = window;
-    const el = dockRef.current;
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const pad = 12;
+  useEffect(() => {
+    const parent = dockRef.current?.parentElement;
+    if (!parent) return;
+    const ro = new ResizeObserver(() => {
+      if (!dragStateRef.current.active) setPos(computeDockPos(dock));
+    });
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, [dock, computeDockPos]);
+
+  const computeSlots = useCallback((): { dock: Dock; x: number; y: number; w: number; h: number }[] => {
+    const { W, H } = containerSize();
     return [
-      { dock: 'top', x: (W - w) / 2, y: pad },
-      { dock: 'bottom', x: (W - w) / 2, y: H - h - pad },
-      { dock: 'left', x: pad, y: (H - h) / 2 },
-      { dock: 'right', x: W - w - pad, y: (H - h) / 2 },
+      { dock: 'top', x: Math.max(12, (W - 640) / 2), y: 8, w: 640, h: 82 },
+      { dock: 'bottom', x: Math.max(12, (W - 640) / 2), y: Math.max(58, H - 138), w: 640, h: 82 },
+      { dock: 'left', x: 12, y: Math.max(58, (H - 320) / 2), w: 72, h: 320 },
+      { dock: 'right', x: Math.max(12, W - 84), y: Math.max(58, (H - 320) / 2), w: 72, h: 320 },
     ];
   }, []);
 
-  /* Nearest edge slot given a screen position. */
-  const nearestEdge = useCallback(
-    (x: number, y: number, w: number, h: number): { dock: Dock; dist: number } | null => {
-      const { innerWidth: W, innerHeight: H } = window;
-      const leftDist = x;
-      const rightDist = W - (x + w);
-      const topDist = y;
-      const bottomDist = H - (y + h);
-      const cands: Array<{ dock: Dock; dist: number }> = [
-        { dock: 'top', dist: topDist },
-        { dock: 'bottom', dist: bottomDist },
-        { dock: 'left', dist: leftDist },
-        { dock: 'right', dist: rightDist },
+  const nearestDock = useCallback(
+    (x: number, y: number, w: number, h: number): Dock | null => {
+      const { W, H } = containerSize();
+      const cands: { dock: Dock; dist: number }[] = [
+        { dock: 'top', dist: Math.abs(y - 8) },
+        { dock: 'bottom', dist: Math.abs(H - (y + h) - 56) },
+        { dock: 'left', dist: x },
+        { dock: 'right', dist: W - (x + w) },
       ];
       cands.sort((a, b) => a.dist - b.dist);
-      const best = cands[0];
-      if (!best || best.dist > DOCK_THRESHOLD) return null;
-      return best;
+      return cands[0] && cands[0].dist <= DOCK_THRESHOLD ? cands[0].dock : null;
     },
     []
   );
 
-  /* ---------- drag handlers ---------- */
-  const cancelLongPress = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    dragReadyRef.current = false;
-  }, []);
+  const onGripDown = (e: React.MouseEvent | React.TouchEvent) => {
+    e.stopPropagation();
+    const client = 'touches' in e ? e.touches[0] : e;
+    dragStateRef.current = {
+      active: true,
+      startX: client.clientX,
+      startY: client.clientY,
+      origLeft: pos.x,
+      origTop: pos.y,
+      dock,
+    };
+    setIsDragging(true);
+  };
 
-  const onDragStart = useCallback(
-    (e: React.MouseEvent | React.TouchEvent) => {
+  useEffect(() => {
+    if (!isDragging) return;
+
+    const onMove = (e: MouseEvent | TouchEvent) => {
+      if (!dragStateRef.current.active || !dockRef.current) return;
       const client = 'touches' in e ? e.touches[0] : e;
-      if (!dockRef.current) return;
-      const rect = dockRef.current.getBoundingClientRect();
-      dragStartRef.current = {
-        x: rect.left,
-        y: rect.top,
-        screenX: client.clientX,
-        screenY: client.clientY,
-      };
-      dragReadyRef.current = false;
-      longPressTimerRef.current = setTimeout(() => {
-        dragReadyRef.current = true;
-        setIsDragging(true);
-        setPos({ x: dragStartRef.current.x, y: dragStartRef.current.y });
-      }, LONG_PRESS_MS);
-    },
-    []
-  );
+      const dx = client.clientX - dragStateRef.current.startX;
+      const dy = client.clientY - dragStateRef.current.startY;
+      const nextX = dragStateRef.current.origLeft + dx;
+      const nextY = dragStateRef.current.origTop + dy;
+      setPos({ x: nextX, y: nextY });
+      const slot = nearestDock(nextX, nextY, dockRef.current.offsetWidth, dockRef.current.offsetHeight);
+      setHoverSlot(slot);
+    };
 
-  const onDragMove = useCallback(
-    (e: MouseEvent | TouchEvent) => {
-      if (!dragReadyRef.current || !isDragging) return;
-      const client = 'touches' in e ? e.touches[0] : e;
-      const dx = client.clientX - dragStartRef.current.screenX;
-      const dy = client.clientY - dragStartRef.current.screenY;
-      setPos({ x: dragStartRef.current.x + dx, y: dragStartRef.current.y + dy });
-    },
-    [dragReadyRef.current, isDragging]
-  );
-
-  const onDragEnd = useCallback(() => {
-    cancelLongPress();
-    if (!isDragging || !dockRef.current) {
+    const onUp = () => {
+      if (!dragStateRef.current.active) return;
+      dragStateRef.current.active = false;
       setIsDragging(false);
-      setHoverSlot(null);
-      return;
-    }
-    const rect = dockRef.current.getBoundingClientRect();
-    const edge = nearestEdge(rect.left, rect.top, rect.width, rect.height);
-
-    if (edge) {
-      setDock(edge.dock);
-      setPos(dockedPosition());
-      setOrigin({ x: pos.x, y: pos.y, dock: edge.dock });
-    } else {
-      setDock(origin.dock);
-      bounceTo(origin);
-    }
-    setIsDragging(false);
-    setHoverSlot(null);
-  }, [cancelLongPress, isDragging, nearestEdge, dockedPosition, pos, origin]);
-
-  /* Animate `pos` from current to `target` over BOUNCE_MS, then dock. */
-  const bounceTo = useCallback((target: { x: number; y: number; dock: Dock }) => {
-    const el = dockRef.current;
-    if (!el) return;
-    const start = { ...pos };
-    const startTime = performance.now();
-    const animate = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(elapsed / BOUNCE_MS, 1);
-      const ease = 1 - (1 - t) * (1 - t);
-      setPos({
-        x: start.x + (target.x - start.x) * ease,
-        y: start.y + (target.y - start.y) * ease,
-      });
-      if (t < 1) {
-        requestAnimationFrame(animate);
-      } else {
-        setPos(dockedPosition());
+      if (dockRef.current) {
+        const slot = nearestDock(
+          pos.x,
+          pos.y,
+          dockRef.current.offsetWidth,
+          dockRef.current.offsetHeight
+        );
+        const target = slot ?? dragStateRef.current.dock;
+        setDock(target);
+        setPos(computeDockPos(target));
       }
-    };
-    requestAnimationFrame(animate);
-  }, [pos, dockedPosition]);
-
-  /* Global move/end listeners. */
-  useEffect(() => {
-    if (!dragReadyRef.current || !isDragging) return;
-    const move = (e: MouseEvent | TouchEvent) => onDragMove(e as MouseEvent);
-    const end = () => {
-      onDragEnd();
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('touchmove', move);
-      window.removeEventListener('mouseup', end);
-      window.removeEventListener('touchend', end);
-    };
-    window.addEventListener('mousemove', move);
-    window.addEventListener('touchmove', move, { passive: false });
-    window.addEventListener('mouseup', end);
-    window.addEventListener('touchend', end);
-    return () => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('touchmove', move);
-      window.removeEventListener('mouseup', end);
-      window.removeEventListener('touchend', end);
-    };
-  }, [dragReadyRef.current, isDragging, onDragMove, onDragEnd]);
-
-  /* Highlight the nearest slot while hovering during drag. */
-  useEffect(() => {
-    if (!isDragging || !dragReadyRef.current) {
       setHoverSlot(null);
-      return;
-    }
-    if (!dockRef.current) return;
-    const rect = dockRef.current.getBoundingClientRect();
-    const slots = slotPositions();
-    let best: { dock: Dock; dist: number } | null = null;
-    for (const slot of slots) {
-      const dist = Math.hypot(rect.left - slot.x, rect.top - slot.y);
-      if (!best || dist < best.dist) best = { dock: slot.dock, dist };
-    }
-    if (best && best.dist < DOCK_THRESHOLD) setHoverSlot(best.dock);
-    else setHoverSlot(null);
-  }, [isDragging, dragReadyRef.current, slotPositions]);
-
-  /* Keep docked position centered on resize. */
-  useEffect(() => {
-    const onResize = () => {
-      if (!dragReadyRef.current || !isDragging) setPos(dockedPosition());
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, [isDragging, dockedPosition]);
 
-  /* ---------- layout ---------- */
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('touchend', onUp);
+    return () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('touchmove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('touchend', onUp);
+    };
+  }, [isDragging, pos.x, pos.y, nearestDock, computeDockPos]);
+
   const isHorizontal = dock === 'top' || dock === 'bottom';
-  const rowGap = 5;
-
-  const toolBtn = (t: ToolItem) => {
-    const active = tool === t.id;
-    return (
-      <button
-        key={t.id}
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onClick={() => setTool(t.id as 'pen' | 'highlighter' | 'eraser' | 'lasso')}
-        title={t.label}
-        style={{
-          width: isHorizontal ? 36 : TOOLBAR_W - 10,
-          height: isHorizontal ? 36 : TOOLBAR_W - 10,
-          borderRadius: 8,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          fontSize: isHorizontal ? 16 : 14,
-          border: active ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-          background: active ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
-          color: active ? 'var(--border-focus)' : 'var(--text-muted)',
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
-      >
-        {t.icon}
-      </button>
-    );
-  };
-
-  const colorBtn = (c: string) => (
-    <button
-      key={c}
-      onMouseDown={(e) => e.stopPropagation()}
-      onTouchStart={(e) => e.stopPropagation()}
-      onClick={() => setPen(c, penWidth)}
-      title={c}
-      style={{
-        width: 22,
-        height: 22,
-        borderRadius: 50,
-        background: c,
-        border: penColor === c ? '2px solid #fff' : '1px solid rgba(0,0,0,0.35)',
-        cursor: 'pointer',
-        flexShrink: 0,
-      }}
-    >
-      {penColor === c ? '✓' : null}
-    </button>
-  );
-
-  const sizeCircle = (size: number, index: number) => {
-    /* Visual-only size circle: diameter grows with the preset value.
-     * No numbers, no selection ring — matches Notability. */
-    const diameter = size;
-    return (
-      <button
-        key={index}
-        onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
-        onClick={() => handlePreset(size)}
-        style={{
-          width: diameter,
-          height: diameter,
-          borderRadius: 50,
-          background: '#fff',
-          border: '1px solid rgba(0,0,0,0.25)',
-          boxShadow: '0 1px 2px rgba(0,0,0,0.2)',
-          cursor: 'pointer',
-          flexShrink: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      />
-    );
-  };
-
-  /* Vertical divider between sections. */
-  const divider = () => (
-    <div
-      style={{
-        width: 1,
-        height: 24,
-        background: 'rgba(255,255,255,0.2)',
-        flexShrink: 0,
-        margin: isHorizontal ? '0 4px' : '4px 0',
-      }}
-    />
-  );
-
-  const style: React.CSSProperties = {
-    position: 'fixed',
-    zIndex: 50,
-    display: 'flex',
-    flexDirection: isHorizontal ? 'column' : 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0,
-    padding: '6px 8px',
-    background: 'rgba(20, 18, 24, 0.85)',
-    backdropFilter: 'blur(12px)',
-    WebkitBackdropFilter: 'blur(12px)',
-    border: '1px solid rgba(90, 74, 106, 0.45)',
-    borderRadius: 10,
-    boxShadow: '0 8px 32px rgba(0,0,0,0.45)',
-    cursor: isDragging ? 'grabbing' : 'grab',
-    touchAction: 'none',
-    userSelect: 'none',
-    transition: isDragging ? 'none' : 'all 0.25s ease',
-    ...(dock === 'top'
-      ? { left: pos.x, top: pos.y, width: 'auto' }
-      : dock === 'bottom'
-        ? { left: pos.x, top: pos.y, width: 'auto' }
-        : dock === 'left'
-          ? { left: pos.x, top: pos.y, height: 'auto' }
-          : { left: pos.x, top: pos.y, height: 'auto' }),
-  };
-
-  const rowStyle: React.CSSProperties = {
-    display: 'flex',
-    gap: rowGap,
-    alignItems: 'center',
-    overflowX: 'auto',
-    WebkitOverflowScrolling: 'touch',
-    scrollbarWidth: 'none',
-    msOverflowStyle: 'none',
-    padding: isHorizontal ? '2px 0' : '0 2px',
-    flexShrink: 0,
-  };
 
   return (
-    <div ref={dockRef} style={style}>
-      {/* Drag handle — long-press (~1s) to pick up, then drag to an edge slot */}
-      <div
-        style={{
-          width: isHorizontal ? 22 : 6,
-          height: isHorizontal ? 6 : 22,
-          background: 'rgba(255,255,255,0.25)',
-          borderRadius: isHorizontal ? 3 : 2,
-          marginBottom: isHorizontal ? 6 : 0,
-          marginRight: !isHorizontal ? 6 : 0,
-        }}
-        onMouseDown={onDragStart}
-        onTouchStart={onDragStart}
-        onMouseUp={cancelLongPress}
-        onTouchEnd={cancelLongPress}
-        onMouseLeave={cancelLongPress}
-      />
-
-      {/* ROW 1 — tool picker (scrollable, with › arrow for more tools) */}
-      <div style={rowStyle}>
-        {TOOLS.map(toolBtn)}
-        <button
-          onMouseDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={() => setShowMoreTools((prev) => !prev)}
-          title="More tools"
-          style={{
-            width: isHorizontal ? 36 : TOOLBAR_W - 10,
-            height: isHorizontal ? 36 : TOOLBAR_W - 10,
-            borderRadius: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-            border: '1px solid rgba(255,255,255,0.25)',
-            background: 'rgba(255,255,255,0.06)',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          ›
-        </button>
-      </div>
-
-      {/* ROW 2 — colors | 3 size circles (visual) | ~ stroke style */}
-      <div style={rowStyle}>
-        {COLORS.map(colorBtn)}
-        {divider()}
-        {SIZE_PRESETS.map(sizeCircle)}
-        {divider()}
-        <button
-          onMouseDown={(e) => e.stopPropagation()}
-          onTouchStart={(e) => e.stopPropagation()}
-          onClick={() => setShowStylePicker(true)}
-          title="Stroke style"
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 16,
-            border: strokeStyle === 'uniform' ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-            background: strokeStyle === 'uniform' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
-            color: strokeStyle === 'uniform' ? 'var(--border-focus)' : 'var(--text-muted)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          ~
-        </button>
-      </div>
-
-      {/* Zoom controls — in / out / fit */}
-      <div style={rowStyle}>
-        <button
-          onClick={() => setZoom(Math.max(0.25, zoom - 0.25))}
-          title="Zoom out"
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-            border: '1px solid rgba(255,255,255,0.25)',
-            background: 'rgba(255,255,255,0.06)',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          −
-        </button>
-        <button
-          onClick={() => setZoom(Math.min(4, zoom + 0.25))}
-          title="Zoom in"
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 14,
-            border: '1px solid rgba(255,255,255,0.25)',
-            background: 'rgba(255,255,255,0.06)',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          +
-        </button>
-        <button
-          onClick={() => setZoom(1)}
-          title="Fit page"
-          style={{
-            width: 26,
-            height: 26,
-            borderRadius: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 12,
-            border: zoom === 1 ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-            background: zoom === 1 ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
-            color: zoom === 1 ? 'var(--border-focus)' : 'var(--text-muted)',
-            cursor: 'pointer',
-            flexShrink: 0,
-          }}
-        >
-          1:1
-        </button>
-      </div>
-
-      {/* Size slider popup — line growing left (smallest) to right (biggest) */}
-      {showSizeSlider && (
+    <>
+      {/* Dock slot guides while dragging */}
+      {isDragging && (
         <div
           style={{
             position: 'absolute',
-            top: isHorizontal ? 'calc(100% + 6px)' : '100%',
-            left: isHorizontal ? 0 : 'calc(100% + 6px)',
-            right: isHorizontal ? 0 : undefined,
-            bottom: isHorizontal ? undefined : 0,
-            background: 'rgba(20, 18, 24, 0.9)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            border: '1px solid rgba(90, 74, 106, 0.35)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            minWidth: isHorizontal ? '160px' : undefined,
-            minHeight: isHorizontal ? undefined : '160px',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
-            zIndex: 51,
-          }}
-        >
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 6, textAlign: 'center' }}>
-            Size
-          </div>
-          <div
-            style={{
-              position: 'relative',
-              height: 24,
-              width: '100%',
-              marginBottom: 8,
-            }}
-          >
-            {/* Notability-style segmented size bar — colored left, gray right */}
-            <div
-              style={{
-                display: 'flex',
-                height: 4,
-                borderRadius: 2,
-                overflow: 'hidden',
-                background: 'rgba(255,255,255,0.12)',
-              }}
-            >
-              {Array.from({ length: 12 }).map((_, i) => {
-                const filled = i < Math.floor(sliderValue);
-                const partial = i === Math.floor(sliderValue) && sliderValue % 1 !== 0;
-                return (
-                  <div
-                    key={i}
-                    style={{
-                      flex: 1,
-                      height: '100%',
-                      background: filled
-                        ? partial
-                          ? 'rgba(255,255,255,0.5)'
-                          : 'var(--border-focus)'
-                        : 'rgba(255,255,255,0.12)',
-                      borderRight: '1px solid rgba(0,0,0,0.1)',
-                    }}
-                  />
-                );
-              })}
-            </div>
-            {/* Size bubble (handle) */}
-            <div
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: `${Math.max(0, (sliderValue - 1) / 11) * 100}%`,
-                transform: 'translate(-50%, -50%)',
-                width: 22,
-                height: 22,
-                borderRadius: 50,
-                background: '#fff',
-                border: '2px solid var(--border-focus)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: 10,
-                fontWeight: 700,
-                color: '#000',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
-                cursor: 'pointer',
-                userSelect: 'none',
-              }}
-            >
-              {Math.round(sliderValue)}
-            </div>
-          </div>
-          <input
-            type="range"
-            min="1"
-            max="12"
-            value={sliderValue}
-            onMouseDown={() => setIsAdjusting(true)}
-            onMouseUp={() => setIsAdjusting(false)}
-            onMouseLeave={() => setIsAdjusting(false)}
-            onTouchStart={() => setIsAdjusting(true)}
-            onTouchEnd={() => setIsAdjusting(false)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              setSliderValue(v);
-              setPen(penColor, v);
-              setIsAdjusting(true);
-            }}
-            style={{
-              width: '100%',
-              accentColor: 'var(--border-focus)',
-              cursor: 'pointer',
-              opacity: 0,
-              zIndex: 2,
-            }}
-          />
-        </div>
-      )}
-
-      {/* Stroke style picker popup */}
-      {showStylePicker && (
-        <div
-          style={{
-            position: 'absolute',
-            top: isHorizontal ? 'calc(100% + 6px)' : '100%',
-            left: isHorizontal ? 0 : 'calc(100% + 6px)',
-            right: isHorizontal ? 0 : undefined,
-            bottom: isHorizontal ? undefined : 0,
-            background: 'rgba(20, 18, 24, 0.9)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            border: '1px solid rgba(90, 74, 106, 0.35)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            minWidth: isHorizontal ? '140px' : undefined,
-            minHeight: isHorizontal ? undefined : '140px',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
-            zIndex: 51,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
-        >
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
-            Stroke style
-          </div>
-          {STROKE_STYLES.map((s) => {
-            const active = strokeStyle === s.id;
-            return (
-              <button
-                key={s.id}
-                onMouseDown={(e) => e.stopPropagation()}
-                onTouchStart={(e) => e.stopPropagation()}
-                onClick={() => handleStyle(s.id as StrokeStyleId)}
-                title={s.id}
-                style={{
-                  width: isHorizontal ? 120 : 44,
-                  height: isHorizontal ? 44 : 120,
-                  borderRadius: 8,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 16,
-                  border: active ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-                  background: active ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
-                  color: active ? 'var(--border-focus)' : 'var(--text-muted)',
-                  cursor: 'pointer',
-                  flexShrink: 0,
-                }}
-              >
-                {s.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* More tools popup — hand tool, etc. */}
-      {showMoreTools && (
-        <div
-          style={{
-            position: 'absolute',
-            top: isHorizontal ? 'calc(100% + 6px)' : '100%',
-            left: isHorizontal ? 0 : 'calc(100% + 6px)',
-            right: isHorizontal ? 0 : undefined,
-            bottom: isHorizontal ? undefined : 0,
-            background: 'rgba(20, 18, 24, 0.9)',
-            backdropFilter: 'blur(8px)',
-            WebkitBackdropFilter: 'blur(8px)',
-            border: '1px solid rgba(90, 74, 106, 0.35)',
-            borderRadius: 10,
-            padding: '8px 10px',
-            minWidth: isHorizontal ? '140px' : undefined,
-            minHeight: isHorizontal ? undefined : '140px',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
-            zIndex: 51,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
-        >
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
-            More tools
-          </div>
-          <button
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            onClick={() => { setTool('hand'); setShowMoreTools(false); }}
-            title="Hand tool"
-            style={{
-              width: isHorizontal ? 120 : 44,
-              height: isHorizontal ? 44 : 120,
-              borderRadius: 8,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 16,
-              border: tool === 'hand' ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
-              background: tool === 'hand' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
-              color: tool === 'hand' ? 'var(--border-focus)' : 'var(--text-muted)',
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >
-            👋 Hand
-          </button>
-          <button
-            onMouseDown={(e) => e.stopPropagation()}
-            onTouchStart={(e) => e.stopPropagation()}
-            onClick={() => { setShowMoreTools(false); }}
-            title="Close"
-            style={{
-              width: isHorizontal ? 120 : 44,
-              height: isHorizontal ? 44 : 120,
-              borderRadius: 8,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 16,
-              border: '1px solid rgba(255,255,255,0.25)',
-              background: 'rgba(255,255,255,0.06)',
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >
-            ✕ Close
-          </button>
-        </div>
-      )}
-
-      {/* 4 dock slot indicators — shown while hovering over a slot during drag */}
-      {isDragging && dragReadyRef.current && hoverSlot && (
-        <div
-          style={{
-            position: 'fixed',
+            inset: 0,
             pointerEvents: 'none',
-            top: 0,
-            left: 0,
-            width: '100vw',
-            height: '100vh',
-            zIndex: 49,
+            zIndex: 54,
           }}
         >
-          {slotPositions().map((slot) => {
+          {computeSlots().map((slot) => {
             const active = slot.dock === hoverSlot;
             return (
               <div
@@ -871,22 +273,414 @@ export default function FloatingToolkit() {
                   position: 'absolute',
                   left: slot.x,
                   top: slot.y,
-                  width: isHorizontal ? 300 : 44,
-                  height: isHorizontal ? 44 : 300,
-                  background: active ? 'rgba(168, 85, 247, 0.25)' : 'rgba(255,255,255,0.06)',
-                  border: active ? '2px dashed var(--border-focus)' : '1px dashed rgba(255,255,255,0.15)',
-                  borderRadius: 8,
-                  backdropFilter: active ? 'blur(4px)' : 'none',
-                  transition: 'all 0.15s ease',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
+                  width: slot.w,
+                  height: slot.h,
+                  borderRadius: 12,
+                  background: active ? 'rgba(168, 85, 247, 0.22)' : 'rgba(255, 255, 255, 0.04)',
+                  border: active ? '2px dashed var(--accent)' : '1px dashed rgba(255, 255, 255, 0.16)',
+                  transition: 'all 0.12s ease',
                 }}
               />
             );
           })}
         </div>
       )}
-    </div>
+
+      <div
+        ref={dockRef}
+        className="glass-panel no-drag"
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{
+          position: 'absolute',
+          left: pos.x,
+          top: pos.y,
+          zIndex: 62,
+          display: 'flex',
+          flexDirection: isHorizontal ? 'row' : 'column',
+          flexWrap: isHorizontal ? 'wrap' : 'nowrap',
+          alignItems: 'center',
+          justifyContent: isHorizontal ? 'center' : 'flex-start',
+          gap: isHorizontal ? '4px 10px' : 8,
+          padding: isHorizontal ? '6px 10px' : '10px 6px',
+          borderRadius: 14,
+          transition: isDragging ? 'none' : 'left 0.2s ease, top 0.2s ease',
+          width: isHorizontal ? 'min(640px, calc(100% - 24px))' : undefined,
+          maxWidth: 'calc(100% - 24px)',
+        }}
+      >
+        {/* Drag handle */}
+        <div
+          onMouseDown={onGripDown}
+          onTouchStart={onGripDown}
+          title="Drag to dock to any edge"
+          style={{
+            position: isHorizontal ? 'absolute' : 'static',
+            top: isHorizontal ? 4 : undefined,
+            left: isHorizontal ? 8 : undefined,
+            width: isHorizontal ? 5 : 24,
+            height: isHorizontal ? 14 : 8,
+            borderRadius: 99,
+            background: 'rgba(148, 163, 184, 0.35)',
+            cursor: isDragging ? 'grabbing' : 'grab',
+            flexShrink: 0,
+          }}
+        />
+
+        {/* Tool buttons */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            flex: isHorizontal ? '1 1 100%' : undefined,
+            justifyContent: 'center',
+            paddingRight: isHorizontal ? 16 : 0,
+          }}
+        >
+          {TOOLS.map((t) => {
+            const active = tool === t.id;
+            return (
+              <button
+                key={t.id}
+                onClick={() => {
+                  setTool(t.id);
+                  if (t.id === 'shapes') setShowShapePicker((v) => !v);
+                  else setShowShapePicker(false);
+                }}
+                title={t.label}
+                className={`icon-btn ${active ? 'active' : ''}`}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 7,
+                  background: active ? 'rgba(168, 85, 247, 0.26)' : 'rgba(255,255,255,0.03)',
+                  border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.08)',
+                  color: active ? '#f3e8ff' : 'var(--text-muted)',
+                }}
+              >
+                <Icon name={t.icon} size={16} />
+              </button>
+            );
+          })}
+        </div>
+
+        <div
+          style={{
+            width: isHorizontal ? 1 : 28,
+            height: isHorizontal ? 24 : 1,
+            background: 'var(--border)',
+            flexShrink: 0,
+            display: isHorizontal ? 'none' : 'block',
+          }}
+        />
+
+        {/* Color swatches */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isHorizontal ? 'row' : 'column',
+            alignItems: 'center',
+            gap: 5,
+            paddingTop: 0,
+          }}
+        >
+          {COLORS.map((c) => {
+            const selected = penColor.toLowerCase() === c.toLowerCase();
+            return (
+              <button
+                key={c}
+                onClick={() => setPen(c, penWidth)}
+                title={`Color ${c}`}
+                style={{
+                  width: isHorizontal ? 20 : 20,
+                  height: isHorizontal ? 20 : 20,
+                  borderRadius: '50%',
+                  background: c,
+                  border: selected ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)',
+                  boxShadow: selected ? '0 0 0 2px var(--accent)' : 'none',
+                  flexShrink: 0,
+                  transition: 'transform 0.1s ease',
+                }}
+              />
+            );
+          })}
+          {/* Custom color picker */}
+          <label
+            title="Custom color"
+            style={{
+              width: 20,
+              height: 20,
+              borderRadius: '50%',
+              background: 'conic-gradient(#facc15, #a855f7, #38bdf8, #34d399, #fb7185, #facc15)',
+              border: '1px solid rgba(255,255,255,0.35)',
+              cursor: 'pointer',
+              position: 'relative',
+              overflow: 'hidden',
+              flexShrink: 0,
+            }}
+          >
+            <input
+              type="color"
+              value={penColor}
+              onChange={(e) => setPen(e.target.value, penWidth)}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                opacity: 0,
+                cursor: 'pointer',
+                width: '100%',
+                height: '100%',
+              }}
+            />
+          </label>
+        </div>
+
+        <div
+          style={{
+            width: isHorizontal ? 1 : 28,
+            height: isHorizontal ? 24 : 1,
+            background: 'var(--border)',
+            flexShrink: 0,
+            display: isHorizontal ? 'none' : 'block',
+          }}
+        />
+
+        {/* Three editable stroke size presets; each dot uses its actual px diameter. */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: isHorizontal ? 'row' : 'column',
+            alignItems: 'center',
+            gap: 4,
+            paddingTop: 0,
+          }}
+        >
+          {sizePresets.map((size, index) => {
+            const active = Math.abs(penWidth - size) < 0.01;
+            return (
+              <button
+                key={index}
+                aria-label={`Stroke size preset ${index + 1}: ${size} px`}
+                onClick={() => {
+                  setPen(penColor, size);
+                  setEditingPresetIndex(index);
+                  setShowSizeSlider(true);
+                  setShowStylePicker(false);
+                }}
+                title={`Preset ${index + 1}: ${size}px — click to adjust`}
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  editSizePreset(index);
+                }}
+                onDoubleClick={() => editSizePreset(index)}
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  background: active ? 'rgba(168, 85, 247, 0.2)' : 'transparent',
+                  border: active ? '1px solid var(--accent)' : '1px solid transparent',
+                  flexShrink: 0,
+                }}
+              >
+                <span
+                  style={{
+                    width: size,
+                    height: size,
+                    borderRadius: '50%',
+                    background: '#fff',
+                    display: 'block',
+                  }}
+                />
+              </button>
+            );
+          })}
+
+          {/* Stroke style button */}
+          <button
+            onClick={() => {
+              setShowStylePicker((v) => !v);
+              setShowSizeSlider(false);
+            }}
+            title={`Stroke style: ${strokeStyle}`}
+            className="icon-btn"
+            style={{
+              width: 28,
+              height: 28,
+              fontFamily: 'var(--font-mono)',
+              fontSize: 15,
+              fontWeight: 700,
+              color: strokeStyle !== 'uniform' ? 'var(--pixel-yellow)' : 'var(--text-muted)',
+              background: strokeStyle !== 'uniform' ? 'rgba(250, 204, 21, 0.14)' : 'rgba(255,255,255,0.03)',
+              borderColor: strokeStyle !== 'uniform' ? 'rgba(250, 204, 21, 0.4)' : 'rgba(255,255,255,0.08)',
+            }}
+          >
+            ~
+          </button>
+        </div>
+
+        {/* Fine-tune Size Slider Popup */}
+        {showSizeSlider && (
+          <div
+            className="popover-panel"
+            style={{
+              position: 'absolute',
+              top: dock === 'bottom' ? 'auto' : isHorizontal ? 'calc(100% + 8px)' : 0,
+              bottom: dock === 'bottom' ? 'calc(100% + 8px)' : 'auto',
+              left: dock === 'right' ? 'auto' : isHorizontal ? '50%' : 'calc(100% + 8px)',
+              right: dock === 'right' ? 'calc(100% + 8px)' : 'auto',
+              transform: isHorizontal ? 'translateX(-50%)' : 'none',
+              padding: '10px 14px',
+              width: 210,
+              zIndex: 70,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
+                {editingPresetIndex === null ? 'Stroke Width' : `Preset ${editingPresetIndex + 1}`}
+              </span>
+              <span className="badge-pixel gold">{penWidth} px</span>
+            </div>
+            <div style={{ position: 'relative', height: 24, display: 'flex', alignItems: 'center' }}>
+              <div
+                style={{
+                  width: '100%',
+                  height: 6,
+                  borderRadius: 99,
+                  background: 'var(--surface-lift)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${((penWidth - 1) / 17) * 100}%`,
+                    height: '100%',
+                    background: 'linear-gradient(90deg, var(--accent), var(--pixel-yellow))',
+                  }}
+                />
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={18}
+                value={penWidth}
+                onMouseDown={() => setIsAdjusting(true)}
+                onMouseUp={() => setIsAdjusting(false)}
+                onTouchStart={() => setIsAdjusting(true)}
+                onTouchEnd={() => setIsAdjusting(false)}
+                onChange={(e) => {
+                  setIsAdjusting(true);
+                  const nextSize = Number(e.target.value);
+                  setPen(penColor, nextSize);
+                  if (editingPresetIndex !== null) setSizePreset(editingPresetIndex, nextSize);
+                }}
+                style={{
+                  position: 'absolute',
+                  inset: 0,
+                  width: '100%',
+                  height: '100%',
+                  opacity: 0,
+                  cursor: 'pointer',
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Stroke Style Picker Popup */}
+        {showStylePicker && (
+          <div
+            className="popover-panel"
+            style={{
+              position: 'absolute',
+              top: dock === 'bottom' ? 'auto' : isHorizontal ? 'calc(100% + 8px)' : 0,
+              bottom: dock === 'bottom' ? 'calc(100% + 8px)' : 'auto',
+              right: dock === 'left' ? 'auto' : 0,
+              left: dock === 'left' ? 'calc(100% + 8px)' : 'auto',
+              padding: 10,
+              width: 176,
+              zIndex: 70,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <div className="section-header" style={{ padding: '2px 6px', marginBottom: 4 }}>
+              Stroke Style
+            </div>
+            {STROKE_STYLES.map((s) => {
+              const active = strokeStyle === s.id;
+              return (
+                <button
+                  key={s.id}
+                  onClick={() => {
+                    setStrokeStyle(s.id);
+                    setShowStylePicker(false);
+                  }}
+                  className="menu-item"
+                  style={{
+                    justifyContent: 'space-between',
+                    background: active ? 'rgba(168, 85, 247, 0.2)' : 'transparent',
+                    color: active ? '#e9d5ff' : 'var(--text)',
+                    border: active ? '1px solid var(--accent)' : '1px solid transparent',
+                  }}
+                >
+                  <span>{s.label}</span>
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, color: 'var(--text-muted)' }}>
+                    {s.preview}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Shape Kind Picker Popup */}
+        {showShapePicker && tool === 'shapes' && (
+          <div
+            className="popover-panel"
+            style={{
+              position: 'absolute',
+              top: dock === 'bottom' ? 'auto' : isHorizontal ? 'calc(100% + 8px)' : 0,
+              bottom: dock === 'bottom' ? 'calc(100% + 8px)' : 'auto',
+              left: dock === 'right' ? 'auto' : isHorizontal ? '50%' : 'calc(100% + 8px)',
+              right: dock === 'right' ? 'calc(100% + 8px)' : 'auto',
+              transform: isHorizontal ? 'translateX(-50%)' : 'none',
+              padding: 8,
+              display: 'flex',
+              gap: 6,
+              zIndex: 70,
+            }}
+          >
+            {SHAPE_KINDS.map((k) => {
+              const active = shapeKind === k.id;
+              return (
+                <button
+                  key={k.id}
+                  onClick={() => {
+                    setShapeKind(k.id);
+                    setShowShapePicker(false);
+                  }}
+                  style={{
+                    padding: '6px 10px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    background: active ? 'rgba(250, 204, 21, 0.2)' : 'var(--surface)',
+                    border: active ? '1px solid var(--pixel-yellow)' : '1px solid var(--border)',
+                    color: active ? 'var(--pixel-yellow)' : 'var(--text-muted)',
+                  }}
+                >
+                  {k.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </>
   );
 }

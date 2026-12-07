@@ -1,36 +1,56 @@
-/* frontend/src/components/Home.tsx — Notability home dashboard (Codédex dark theme) */
-import { useRef } from 'react';
+/* frontend/src/components/Home.tsx — Codédex-styled dashboard home. */
+import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import { decodeNoteFile } from '@/lib/notability-import';
-import type { Note } from '@/types';
+import Icon from '@/components/Icon';
+import type { IconName } from '@/components/Icon';
+import { A4 } from '@/types';
+import type { Folder, Note, PaperStyle, Stroke } from '@/types';
 
 export default function Home({
   notes,
+  folders,
   onNoteSelect,
   onCreateNote,
+  onOpenAllNotes,
 }: {
   notes: Note[];
-  onNoteSelect: (id: string|null) => void;
-  onCreateNote?: () => void;
+  folders: Folder[];
+  onNoteSelect: (id: string | null) => void;
+  onCreateNote: (paperStyle?: PaperStyle, title?: string) => void;
+  onOpenAllNotes: () => void;
 }) {
-  const { addNote, setActiveNote, setStrokes } = useAppStore();
+  const addNote = useAppStore((s) => s.addNote);
+  const setStrokes = useAppStore((s) => s.setStrokes);
+  const initHistory = useAppStore((s) => s.initHistory);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [previews, setPreviews] = useState<Record<string, Stroke[]>>({});
 
-  /* Creating is owned by App (so the new note opens on the canvas); only
-   * fall back to a local create if no handler was passed. */
-  const handleNewNote = () => {
-    if (onCreateNote) {
-      onCreateNote();
-      return;
-    }
-    const id = addNote({ title: 'Untitled Note' });
-    void (async () => {
-      const note = await db.getNote(id);
-      if (note) setStrokes(note.strokes || []);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const next: Record<string, Stroke[]> = {};
+      const mem = useAppStore.getState().notes;
+      for (const n of notes.slice(0, 8)) {
+        const cached = mem.find((x) => x.id === n.id);
+        if (cached && cached.strokes.length > 0) {
+          next[n.id] = cached.strokes;
+          continue;
+        }
+        try {
+          const full = await db.getNote(n.id);
+          next[n.id] = full?.strokes ?? [];
+        } catch {
+          next[n.id] = [];
+        }
+      }
+      if (!cancelled) setPreviews(next);
     })();
-    setActiveNote(id);
-  };
+    return () => {
+      cancelled = true;
+    };
+  }, [notes]);
 
   const handleImport = () => {
     const input = fileInputRef.current;
@@ -40,314 +60,287 @@ export default function Home({
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      if (!file.name.toLowerCase().endsWith('.note')) {
-        alert('Please select a .note file (Notability export).');
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.note')) {
+      alert('Please select a .note file (Notability export).');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const decoded = window.api?.notabilityImport
+        ? await window.api.notabilityImport(buffer)
+        : decodeNoteFile(buffer);
+      const imported = decoded.notes ?? [];
+      if (imported.length === 0) {
+        alert('No notes found in that .note file.');
         return;
       }
-      try {
-        const buffer = await file.arrayBuffer();
-        const { notes: imported } = decodeNoteFile(buffer);
-        if (!imported || imported.length === 0) {
-          alert('No notes found in that .note file.');
-          return;
-        }
-        const note = imported[0];
-        /* Create the note in memory and persist to disk once, then switch to canvas. */
-        const id = addNote({
-          title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
-          folderId: null,
-        });
-        /* Put the imported strokes into memory immediately so the canvas
-         * is warm the moment we switch to it. */
-        setStrokes(note.strokes ?? []);
-        /* Persist to disk — fire-and-forget, strokes already live in memory. */
-        void (async () => {
-          try {
-            await db.saveNote({
-              ...note,
-              id,
-              title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
-              folderId: null,
-              updatedAt: Date.now(),
-              createdAt: Date.now(),
-            });
-          } catch (err) {
-            console.error('[bitpad] failed to persist imported note:', err);
-          }
-        })();
-        /* Switch to the canvas view so the user sees the imported note. */
-        if (onNoteSelect) onNoteSelect(id);
-      } catch (err) {
-        console.error('[bitpad] import failed:', err);
-        alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
-      }
-    };
+      const note = imported[0];
+      const title = note.title || file.name.replace(/\.note$/i, '') || 'Imported Note';
+      const id = addNote({ title, folderId: null });
+      setStrokes(note.strokes ?? []);
+      initHistory(note.strokes ?? []);
+      void db.saveNote({
+        ...note,
+        id,
+        title,
+        folderId: null,
+        updatedAt: Date.now(),
+        createdAt: Date.now(),
+      });
+      onNoteSelect(id);
+    } catch (err) {
+      console.error('[Home] import failed:', err);
+      alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
+    }
+  };
 
-  const now = new Date();
-  const dateStr = now.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const dateStr = new Date().toLocaleDateString(undefined, {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 
-  const quickActions = [
-    { label: 'Create a whiteboard', icon: '📋', accent: 'var(--border-focus)' },
-    { label: 'Record a lecture', icon: '🎙️', accent: '#a855f7' },
-    { label: 'Import a file', icon: '📥', accent: '#6699FF' },
-    { label: 'Find a template', icon: '📄', accent: '#fbbf24' },
+  const quickActions: {
+    label: string;
+    subtitle: string;
+    icon: IconName;
+    color: string;
+    onClick: () => void;
+  }[] = [
+    {
+      label: 'New Blank Note',
+      subtitle: 'Clean dark A4 canvas',
+      icon: 'pen',
+      color: 'var(--pixel-yellow)',
+      onClick: () => onCreateNote('blank'),
+    },
+    {
+      label: 'Dot Grid Pad',
+      subtitle: 'Ideal for diagrams & math',
+      icon: 'grid',
+      color: 'var(--accent)',
+      onClick: () => onCreateNote('dots'),
+    },
+    {
+      label: 'Import .note',
+      subtitle: 'Open Notability archive',
+      icon: 'upload',
+      color: 'var(--cyan)',
+      onClick: handleImport,
+    },
+    {
+      label: 'Browse Library',
+      subtitle: `${notes.length} notes · ${folders.length} folders`,
+      icon: 'folder',
+      color: 'var(--mint)',
+      onClick: onOpenAllNotes,
+    },
   ];
 
-  const topics = [
-    { title: 'A random variable X follows a Poisson model', subtitle: 'Practice with 20 questions', tag: 'Practice' },
-    { title: 'Topic 3_91e86c0fa96e9eff2f096a...', subtitle: 'Practice with 20 questions', tag: 'Practice' },
-    { title: 'Past exam paper_Set 4_7fc0d6c3e...', subtitle: 'Practice with 20 questions', tag: 'Practice' },
-  ];
+  const recentNotes = notes.slice(0, 8);
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        height: '100%',
-        background: 'var(--bg)',
-        color: 'var(--text)',
-        overflow: 'hidden',
-        fontFamily: 'var(--font-ui)',
-      }}
-    >
-      {/* Scrollable dashboard body */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: '32px 40px' }}>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".note"
-          style={{ display: 'none' }}
-          onChange={handleImportFile}
-        />
-        {/* Centered date header */}
+    <div style={{ flex: 1, minWidth: 0, width: '100%', overflowY: 'auto', padding: 'clamp(16px, 2vw, 28px) clamp(16px, 2.5vw, 36px) 48px', background: 'var(--bg)' }}>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".note"
+        style={{ display: 'none' }}
+        onChange={handleImportFile}
+      />
+
+      {/* Codédex-style Hero Banner */}
+      <div
+        className="card"
+        style={{
+          padding: '26px 28px',
+          marginBottom: 28,
+          background:
+            'radial-gradient(circle at top right, rgba(168, 85, 247, 0.2), transparent 55%), linear-gradient(135deg, #161f33 0%, #1b253b 100%)',
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 20,
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="badge-pixel gold">{dateStr}</span>
+            <span className="badge-pixel mint">{notes.length} Notes</span>
+          </div>
+          <h1
+            style={{
+              fontFamily: 'var(--font-pixel)',
+              fontSize: 22,
+              letterSpacing: 0.5,
+              color: 'var(--text)',
+            }}
+          >
+            Ready to sketch & study?
+          </h1>
+          <p style={{ fontSize: 14, color: 'var(--text-muted)', maxWidth: 480 }}>
+            Local-first infinite notebook with multi-page A4 ink, vector shapes, and Notability import/export.
+          </p>
+        </div>
+
+        <button className="btn primary" onClick={() => onCreateNote()} style={{ padding: '12px 20px', fontSize: 13 }}>
+          <Icon name="plus" size={15} /> New Notebook
+        </button>
+      </div>
+
+      {/* Quick Actions */}
+      <div className="section-header">Quick Start</div>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))',
+          gap: 14,
+          marginBottom: 32,
+        }}
+      >
+        {quickActions.map((a) => (
+          <button
+            key={a.label}
+            className="card"
+            onClick={a.onClick}
+            style={{
+              padding: 16,
+              minWidth: 0,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 14,
+              textAlign: 'left',
+            }}
+          >
+            <div
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 11,
+                background: 'var(--bg-elevated)',
+                border: `1px solid ${a.color}`,
+                color: a.color,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <Icon name={a.icon} size={20} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)' }}>{a.label}</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{a.subtitle}</div>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      {/* Recent Notes */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div className="section-header" style={{ margin: 0 }}>
+          Recent Notes
+        </div>
+        {notes.length > 0 && (
+          <button
+            onClick={onOpenAllNotes}
+            style={{ fontSize: 12, fontWeight: 700, color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 4 }}
+          >
+            View all <Icon name="chevron-right" size={14} />
+          </button>
+        )}
+      </div>
+
+      {recentNotes.length === 0 ? (
         <div
+          className="card"
           style={{
+            padding: '44px 24px',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             gap: 10,
-            marginBottom: 32,
+            textAlign: 'center',
           }}
         >
-          <div
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 16,
-              background: 'rgba(168, 85, 247, 0.12)',
-              border: '1px solid rgba(168, 85, 247, 0.3)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 30,
-            }}
-          >
-            📓
+          <Icon name="note" size={34} color="var(--text-dim)" />
+          <div style={{ fontSize: 16, fontWeight: 700 }}>No notes yet</div>
+          <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 320 }}>
+            Click “New Notebook” above to open your first multi-page A4 canvas.
           </div>
-          <div style={{ fontSize: 30, fontWeight: 800, letterSpacing: -0.5 }}>{dateStr}</div>
         </div>
-
-        {/* Quick action cards */}
+      ) : (
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))',
             gap: 16,
-            marginBottom: 40,
           }}
         >
-          { quickActions.map((a) => (
-                  <button
-                    key={a.label}
-                    className="btn"
-                    onClick={a.label === 'Import a file' ? handleImport : handleNewNote}
-              style={{
-                borderRadius: 14,
-                background: 'rgba(255,255,255,0.03)',
-                border: `1px solid ${a.accent}`,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 10,
-                padding: 24,
-                color: 'var(--text)',
-                fontSize: 14,
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.06)';
-                e.currentTarget.style.transform = 'translateY(-4px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.background = 'rgba(255,255,255,0.03)';
-                e.currentTarget.style.transform = 'translateY(0)';
-              }}
-            >
-              <div style={{ fontSize: 34 }}>{a.icon}</div>
-              <div style={{ fontSize: 15, fontWeight: 700, textAlign: 'center', lineHeight: 1.3 }}>{a.label}</div>
-            </button>
-          ))}
-        </div>
-
-        {/* Featured banner */}
-        <div
-          style={{
-            borderRadius: 20,
-            background: 'linear-gradient(135deg, rgba(18, 18, 20, 0.9), rgba(168, 85, 247, 0.1))',
-            border: '1px solid rgba(168, 85, 247, 0.2)',
-            padding: '32px 40px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 32,
-            marginBottom: 40,
-          }}
-        >
-          <div
-            style={{
-              width: 220,
-              height: 150,
-              borderRadius: 14,
-              background:
-                'url("https://images.unsplash.com/photo-1441974231531-c6227db76b6e?w=500&q=80") center/cover no-repeat',
-              border: '1px solid rgba(255,255,255,0.1)',
-              flexShrink: 0,
-            }}
-          />
-          <div>
-            <div style={{ fontSize: 20, fontWeight: 800, marginBottom: 8 }}>Your 2026 Inksights</div>
-            <div style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.5, maxWidth: 320 }}>
-              Look back at your year and discover which animal shares your habits.
-            </div>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={handleNewNote}
-            style={{
-              marginLeft: 'auto',
-              padding: '12px 22px',
-              borderRadius: 10,
-              fontSize: 13,
-            }}
-          >
-            See your year
-          </button>
-        </div>
-
-        {/* Up next to learn */}
-        <div className="section-header">Up next to learn</div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            gap: 16,
-            marginBottom: 40,
-          }}
-        >
-          {topics.map((t, i) => (
-            <button
-              key={t.title}
-              className="btn"
-              onClick={handleNewNote}
-              style={{
-                borderRadius: 12,
-                background: 'rgba(255,255,255,0.03)',
-                border: '1px solid var(--border)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 14,
-                padding: 18,
-                color: 'var(--text)',
-                fontSize: 14,
-              }}
-              onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--border-focus)'; }}
-              onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border)'; }}
-            >
-              <div
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 8,
-                  background: i % 2 === 0 ? 'var(--border-focus)' : '#a855f7',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 14,
-                  color: '#000',
-                  flexShrink: 0,
-                }}
-              >
-                {i % 2 === 0 ? 'P' : 'P'}
-              </div>
-              <div>
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>{t.tag}</div>
-                <div style={{ fontSize: 16, fontWeight: 700, lineHeight: 1.3 }}>{t.title}</div>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4 }}>{t.subtitle}</div>
-              </div>
-              <div
-                style={{
-                  width: 24,
-                  height: 24,
-                  borderRadius: 6,
-                  background: 'var(--surface)',
-                  border: '1px solid var(--border)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 12,
-                  marginLeft: 'auto',
-                }}
-              >
-                📋
-              </div>
-            </button>
-          ))}
-        </div>
-
-        {/* Recent notes */}
-        <div className="section-header">Recent notes</div>
-        {notes.length === 0 ? (
-          <div
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              gap: 12,
-              padding: '48px 24px',
-              color: 'var(--text-muted)',
-            }}
-          >
-            <div style={{ fontSize: 40 }}>📭</div>
-            <div style={{ fontSize: 17, fontWeight: 700 }}>No notes yet</div>
-            <div style={{ fontSize: 14, textAlign: 'center', maxWidth: 320 }}>
-              Create your first note from the cards above or the + New button.
-            </div>
-          </div>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-              gap: 16,
-            }}
-          >
-            {notes.map((note: Note) => (
+          {recentNotes.map((note) => {
+            const strokes = previews[note.id] ?? note.strokes;
+            return (
               <button
                 key={note.id}
                 className="card"
                 onClick={() => onNoteSelect(note.id)}
-                style={{ animationDelay: `${notes.indexOf(note) * 0.08}s` }}
+                style={{ padding: 12, minWidth: 0, textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10 }}
               >
-                <div className="card-thumb">📄</div>
-                <div className="card-title">{note.title || 'Untitled'}</div>
-                <div className="card-meta">{new Date(note.updatedAt).toLocaleDateString()}</div>
+                <div
+                  style={{
+                    width: '100%',
+                    aspectRatio: `${A4.width} / ${A4.height}`,
+                    maxHeight: 150,
+                    background: '#0d111a',
+                    borderRadius: 9,
+                    border: '1px solid var(--border)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <svg viewBox={`0 0 ${A4.width} ${A4.height}`} width="100%" height="100%" preserveAspectRatio="xMidYMin slice">
+                    <rect width={A4.width} height={A4.height} fill="#0d111a" />
+                    {strokes.map((s) => {
+                      if (s.points.length === 0) return null;
+                      if (s.points.length === 1) {
+                        return (
+                          <circle
+                            key={s.id}
+                            cx={s.points[0].x}
+                            cy={s.points[0].y}
+                            r={Math.max(s.width / 2, 2)}
+                            fill={s.color}
+                          />
+                        );
+                      }
+                      return (
+                        <polyline
+                          key={s.id}
+                          points={s.points.map((p) => `${p.x},${p.y}`).join(' ')}
+                          fill="none"
+                          stroke={s.color}
+                          strokeWidth={Math.max(s.width, 3)}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          opacity={s.width >= 18 ? 0.45 : 1}
+                        />
+                      );
+                    })}
+                  </svg>
+                </div>
+                <div>
+                  <div className="card-title">{note.title || 'Untitled Note'}</div>
+                  <div className="card-meta" style={{ marginTop: 2 }}>
+                    {new Date(note.updatedAt).toLocaleDateString()} · {strokes.length} strokes
+                  </div>
+                </div>
               </button>
-            ))}
-          </div>
-        )}
-      </main>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

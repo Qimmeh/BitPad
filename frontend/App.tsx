@@ -1,10 +1,5 @@
-/* frontend/App.tsx — Notability-style shell: sidebar + dashboard / notes / canvas.
- *
- * Views: home (dashboard) → allNotes (folder-aware browser) → canvas (A4 page).
- * The sidebar is the folder hierarchy; the notes view is the "All Notes"
- * browser grouped by folder.
- */
-import { useEffect, useState } from 'react';
+/* frontend/App.tsx — BitPads shell: frameless titlebar + sidebar + home / notes / gallery / canvas. */
+import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
 import Sidebar from '@/components/Sidebar';
@@ -14,7 +9,7 @@ import Gallery from '@/components/Gallery';
 import NotesList from '@/components/NotesList';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
-import type { Folder, Note } from '@/types';
+import type { Folder, Note, PaperStyle } from '@/types';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery';
 
@@ -24,19 +19,65 @@ export default function App() {
   const activeNoteId = useAppStore((s) => s.activeNoteId);
   const activeFolderId = useAppStore((s) => s.activeFolderId);
   const isLoading = useAppStore((s) => s.isLoading);
+  const scanlines = useAppStore((s) => s.scanlines);
   const setNotes = useAppStore((s) => s.setNotes);
   const setFolders = useAppStore((s) => s.setFolders);
   const setActiveNote = useAppStore((s) => s.setActiveNote);
   const setActiveFolder = useAppStore((s) => s.setActiveFolder);
   const setStrokes = useAppStore((s) => s.setStrokes);
+  const initHistory = useAppStore((s) => s.initHistory);
   const setLoading = useAppStore((s) => s.setLoading);
 
   const [initialized, setInitialized] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
   const [view, setView] = useState<View>('home');
+  const [previousView, setPreviousView] = useState<'home' | 'notes' | 'gallery'>('home');
+  const [appZoomNotice, setAppZoomNotice] = useState<string | null>(null);
+  const [appZoom, setAppZoom] = useState(1);
+  const appZoomRef = useRef(1);
+
+  const setZoom = (factor: number) => {
+    const next = Math.max(0.5, Math.min(2, Number(factor.toFixed(3))));
+    appZoomRef.current = next;
+    setAppZoom(next);
+    localStorage.setItem('bitpads-app-zoom-v5', String(next));
+    if (window.api?.setAppZoom) window.api.setAppZoom(2.7 * next);
+    else document.documentElement.style.zoom = String(2.7 * next);
+    setAppZoomNotice(`App size ${Math.round(next * 100)}%`);
+    window.setTimeout(() => setAppZoomNotice(null), 1600);
+  };
+
+  /* ---------- sync CRT scanlines class on body ---------- */
+  useEffect(() => {
+    document.body.classList.toggle('scanlines', scanlines);
+  }, [scanlines]);
+
+  useEffect(() => {
+    const storageKey = 'bitpads-app-zoom-v5';
+    const savedZoom = Number(localStorage.getItem(storageKey));
+    const initialZoom = Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1;
+    appZoomRef.current = initialZoom;
+    setAppZoom(initialZoom);
+    if (window.api?.setAppZoom) window.api.setAppZoom(2.7 * initialZoom);
+    else document.documentElement.style.zoom = String(2.7 * initialZoom);
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const zoomIn = event.key === '+' || event.key === '=' || event.code === 'NumpadAdd';
+      const zoomOut = event.key === '-' || event.key === '_' || event.code === 'NumpadSubtract';
+      const reset = event.key === '0' || event.code === 'Numpad0';
+      if (!zoomIn && !zoomOut && !reset) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setZoom(reset ? 1 : appZoomRef.current + (zoomIn ? 0.01 : -0.01));
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
 
   /* ---------- boot: load the local-first store once ---------- */
-
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -67,14 +108,20 @@ export default function App() {
         }));
         setNotes(noteList);
 
-        /* Restore the first note's strokes so the canvas is warm on first open. */
+        /* Warm up the most recent note's metadata & strokes in memory */
         const first = noteList[0];
         if (first) {
           const full = await db.getNote(first.id);
           if (full && mounted) {
             setActiveNote(first.id);
             setActiveFolder(first.folderId ?? null);
-            useAppStore.getState().setStrokes(full.strokes ?? []);
+            useAppStore.getState().updateNote(first.id, {
+              strokes: full.strokes ?? [],
+              texts: full.texts ?? [],
+              paperStyle: full.paperStyle,
+              pageCount: full.pageCount,
+            });
+            initHistory(full.strokes ?? []);
           }
         }
       } catch (err) {
@@ -90,15 +137,14 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, [setFolders, setLoading, setNotes, setActiveFolder, setActiveNote]);
+  }, [setFolders, setLoading, setNotes, setActiveFolder, setActiveNote, initHistory]);
 
   /* ---------- autosave the active note (debounced 500ms) ---------- */
-
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const unsub = useAppStore.subscribe((state, prev) => {
-      const sig = (s?: { title: string; strokes: unknown[]; updatedAt: number }) =>
-        s ? `${s.title}|${s.strokes.length}|${s.updatedAt}` : '';
+      const sig = (s?: Note) =>
+        s ? `${s.title}|${s.strokes.length}|${s.texts?.length ?? 0}|${s.updatedAt}|${s.paperStyle ?? ''}|${s.pageCount ?? ''}` : '';
       const cur = state.notes.find((x) => x.id === state.activeNoteId);
       const old = prev.notes.find((x) => x.id === prev.activeNoteId);
       if (sig(cur) === sig(old) || !cur) return;
@@ -116,51 +162,65 @@ export default function App() {
   }, []);
 
   /* ---------- navigation ---------- */
-
   const openNote = async (id: string | null) => {
     if (!id) {
-      setView('home');
+      setView(previousView);
       setActiveNote(null);
-      setActiveFolder(null);
       return;
+    }
+    if (view !== 'canvas') {
+      setPreviousView(view);
     }
     const local = useAppStore.getState().notes.find((n) => n.id === id);
     setView('canvas');
     setActiveNote(id);
     setActiveFolder(local?.folderId ?? null);
-    /* Prefer in-memory strokes (e.g. freshly imported) so we don't
-     * overwrite them with an empty disk read. Otherwise load from disk. */
+
     if (local && local.strokes && local.strokes.length > 0) {
       setStrokes(local.strokes);
+      initHistory(local.strokes);
     } else {
       try {
         const full = await db.getNote(id);
-        if (full) setStrokes(full.strokes ?? []);
+        const loadedStrokes = full?.strokes ?? [];
+        if (full) {
+          useAppStore.getState().updateNote(id, {
+            strokes: loadedStrokes,
+            texts: full.texts ?? [],
+            paperStyle: full.paperStyle,
+            pageCount: full.pageCount,
+          });
+        } else {
+          setStrokes([]);
+        }
+        initHistory(loadedStrokes);
       } catch (err) {
         console.error('[bitpad] failed to load note:', err);
+        initHistory([]);
       }
     }
   };
 
   const openFolder = (id: string | null) => {
-    console.log('[App] openFolder:', id);
     setActiveFolder(id);
     setView('notes');
   };
 
-  const newNote = (folderId: string | null = activeFolderId) => {
+  const newNote = (folderId: string | null = activeFolderId, paperStyle?: PaperStyle, title?: string) => {
+    if (view !== 'canvas') setPreviousView(view);
     const store = useAppStore.getState();
-    const id = store.addNote({ title: 'Untitled Note', folderId });
+    const id = store.addNote({ title: title ?? 'Untitled Note', folderId, paperStyle });
     setActiveNote(id);
     setActiveFolder(folderId);
     setStrokes([]);
+    initHistory([]);
     setView('canvas');
   };
 
   const newFolder = () => {
     const store = useAppStore.getState();
     const n = store.folders.length + 1;
-    const id = store.addFolder({ title: `New Folder ${n}` });
+    const id = store.addFolder({ title: `Folder ${n}` });
     openFolder(id);
   };
 
@@ -176,8 +236,12 @@ export default function App() {
     }
   };
 
-  /* ---------- render ---------- */
+  const exitCanvas = () => {
+    setActiveNote(null);
+    setView(previousView);
+  };
 
+  /* ---------- render ---------- */
   if (initError) {
     return <ErrorScreen title="BitPads failed to start" message={initError} />;
   }
@@ -187,17 +251,29 @@ export default function App() {
       <div
         style={{
           display: 'flex',
-          height: '100%',
+          height: '100vh',
+          flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
+          gap: 14,
           background: 'var(--bg)',
           color: 'var(--pixel-yellow)',
-          fontWeight: 800,
-          letterSpacing: 2,
-          fontFamily: 'var(--font-pixel)',
         }}
       >
-        BitPads
+        <div
+          style={{
+            padding: '10px 18px',
+            borderRadius: 12,
+            background: 'var(--surface)',
+            border: '2px solid var(--border)',
+            fontFamily: 'var(--font-pixel)',
+            fontSize: 18,
+            letterSpacing: 1.5,
+          }}
+        >
+          BITPADS
+        </div>
+        <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Loading your workspace...</div>
       </div>
     );
   }
@@ -206,46 +282,74 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <TitleBar />
-      <div style={{ display: 'flex', height: '100vh', overflow: 'hidden', background: 'var(--bg)' }}>
-        {/* Sidebar only shows when NOT in focused canvas view */}
-        {!isCanvas && (
-          <Sidebar
-            folders={folders}
-            notes={notes}
-            activeNav={view}
-            activeFolderId={activeFolderId}
-            onNav={handleNav}
-            onOpenFolder={openFolder}
-            onNewFolder={newFolder}
-          />
-        )}
+      <div className="app-shell">
+        <TitleBar
+          noteTitle={isCanvas ? notes.find((n) => n.id === activeNoteId)?.title : undefined}
+          appZoom={appZoom}
+          onAppZoomChange={setZoom}
+        />
+        <div className="app-body">
+          {!isCanvas && (
+            <Sidebar
+              folders={folders}
+              notes={notes}
+              activeNav={view === 'canvas' ? previousView : view}
+              activeFolderId={activeFolderId}
+              onNav={handleNav}
+              onOpenFolder={openFolder}
+              onNewFolder={newFolder}
+              onImportNote={(noteId) => void openNote(noteId)}
+            />
+          )}
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-          {/* Content */}
-          <main style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+          <main className="app-main">
             {isCanvas ? (
-              <Canvas />
+              <Canvas onBack={exitCanvas} />
             ) : view === 'gallery' ? (
-              <div style={{ flex: 1, overflowY: 'auto' }}>
-                <Gallery notes={notes} onSelect={openNote} />
-              </div>
+              <Gallery notes={notes} onSelect={(id) => void openNote(id)} onNewNote={() => newNote(null)} />
             ) : view === 'notes' ? (
               <NotesList
                 notes={notes}
                 folders={folders}
                 activeFolderId={activeFolderId}
-                onNoteSelect={openNote}
+                onNoteSelect={(id) => void openNote(id)}
                 onNewNote={(folderId) => newNote(folderId)}
                 onOpenFolder={openFolder}
               />
             ) : (
-              <div style={{ flex: 1, overflowY: 'auto' }}>
-                <Home notes={notes} onNoteSelect={openNote} onCreateNote={() => newNote(null)} />
-              </div>
+              <Home
+                notes={notes}
+                folders={folders}
+                onNoteSelect={(id) => void openNote(id)}
+                onCreateNote={(paperStyle, title) => newNote(null, paperStyle, title)}
+                onOpenAllNotes={() => handleNav('notes')}
+              />
             )}
           </main>
         </div>
+        {appZoomNotice && (
+          <div
+            role="status"
+            style={{
+              position: 'fixed',
+              left: '50%',
+              bottom: 18,
+              transform: 'translateX(-50%)',
+              zIndex: 200,
+              padding: '7px 14px',
+              borderRadius: 10,
+              background: 'var(--surface)',
+              border: '1px solid var(--border-bright)',
+              color: 'var(--text)',
+              boxShadow: '0 8px 28px rgba(0,0,0,.35)',
+              fontSize: 12,
+              fontWeight: 700,
+              pointerEvents: 'none',
+            }}
+          >
+            {appZoomNotice}
+          </div>
+        )}
       </div>
     </ErrorBoundary>
   );
@@ -256,22 +360,23 @@ function ErrorScreen({ title, message }: { title: string; message: string }) {
     <div
       style={{
         display: 'flex',
-        height: '100%',
+        height: '100vh',
         alignItems: 'center',
         justifyContent: 'center',
         background: 'var(--bg)',
         color: 'var(--text)',
         flexDirection: 'column',
-        gap: 12,
+        gap: 14,
         padding: 24,
-        fontFamily: 'var(--font-pixel)',
       }}
     >
-      <div style={{ fontSize: 20, fontWeight: 800 }}>{title}</div>
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', maxWidth: 560, textAlign: 'center', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
+      <div style={{ fontSize: 20, fontWeight: 800, fontFamily: 'var(--font-pixel)', color: 'var(--pixel-yellow)' }}>
+        {title}
+      </div>
+      <div style={{ fontSize: 14, color: 'var(--text-muted)', maxWidth: 520, textAlign: 'center', lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
         {message}
       </div>
-      <button className="btn primary" onClick={() => window.location.reload()} style={{ padding: '8px 16px' }}>
+      <button className="btn primary" onClick={() => window.location.reload()} style={{ padding: '10px 20px' }}>
         Reload
       </button>
     </div>
