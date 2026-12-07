@@ -11,6 +11,7 @@ import Icon from '@/components/Icon';
 import PagesSidebar from '@/components/PagesSidebar';
 import { MoreOptionsPopover, SharePopover } from '@/components/CanvasPopovers';
 import AiSidebar from '@/components/AiSidebar';
+import { getEffectiveAppZoomFactor } from '@/lib/appZoom';
 
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
@@ -22,7 +23,7 @@ const APP_ZOOM_STORAGE_KEY = 'bitpads-app-zoom-v5';
 
 function getAppZoomFactor() {
   const savedZoom = Number(window.localStorage.getItem(APP_ZOOM_STORAGE_KEY));
-  return 2.7 * (Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1);
+  return getEffectiveAppZoomFactor(Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1);
 }
 
 type PagePoint = { x: number; y: number };

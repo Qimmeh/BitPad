@@ -11,6 +11,7 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
 import type { Folder, Note, PaperStyle } from '@/types';
 import { supabase, syncWorkspace } from '@/lib/supabase';
+import { getAppZoomMultiplier } from '@/lib/appZoom';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery';
 
@@ -43,8 +44,8 @@ export default function App() {
     appZoomRef.current = next;
     setAppZoom(next);
     localStorage.setItem('bitpads-app-zoom-v5', String(next));
-    if (window.api?.setAppZoom) window.api.setAppZoom(2.7 * next);
-    else document.documentElement.style.zoom = String(2.7 * next);
+    if (window.api?.setAppZoom) window.api.setAppZoom(getAppZoomMultiplier() * next);
+    else document.documentElement.style.zoom = String(getAppZoomMultiplier() * next);
     setAppZoomNotice(`App size ${Math.round(next * 100)}%`);
     window.setTimeout(() => setAppZoomNotice(null), 1600);
   };
@@ -60,8 +61,8 @@ export default function App() {
     const initialZoom = Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1;
     appZoomRef.current = initialZoom;
     setAppZoom(initialZoom);
-    if (window.api?.setAppZoom) window.api.setAppZoom(2.7 * initialZoom);
-    else document.documentElement.style.zoom = String(2.7 * initialZoom);
+    if (window.api?.setAppZoom) window.api.setAppZoom(getAppZoomMultiplier() * initialZoom);
+    else document.documentElement.style.zoom = String(getAppZoomMultiplier() * initialZoom);
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
