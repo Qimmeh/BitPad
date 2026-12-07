@@ -225,7 +225,7 @@ export function MoreOptionsPopover({
             {scanlines ? 'ON' : 'OFF'}
           </span>
         </button>
-        <button className="menu-item" onClick={onTogglePenMode} aria-pressed={penMode} title="Stylus draws; fingers scroll and move images">
+        <button className="menu-item" onClick={onTogglePenMode} aria-pressed={penMode} title="Stylus draws; fingers scroll and move images; press and hold the canvas for paste options">
           <Icon name="pen" size={16} color={penMode ? 'var(--mint)' : 'var(--text-muted)'} />
           <span style={{ flex: 1 }}>Pen Mode</span>
           <span className={`badge-pixel ${penMode ? 'mint' : ''}`}>

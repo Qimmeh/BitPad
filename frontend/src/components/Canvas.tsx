@@ -180,10 +180,12 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
 
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
   const [showAiSidebar, setShowAiSidebar] = useState(false);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState('');
   const [currentPage, setCurrentPage] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  const [pasteMenu, setPasteMenu] = useState<{ x: number; y: number } | null>(null);
+  const pasteMenuRef = useRef<HTMLDivElement>(null);
+  const touchHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchHoldStartRef = useRef<{ x: number; y: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -248,7 +250,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const { w, h } = sizeRef.current;
     const baseScale = Math.max(
       0.1,
-      Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2 - 44) / PAGE_H)
+      Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2 - 190) / PAGE_H)
     );
     const scale = baseScale * zoom;
     const totalContentW = PAGE_W * scale + PADDING * 2;
@@ -256,7 +258,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const spacerW = Math.max(w, totalContentW);
     const spacerH = Math.max(h, totalContentH);
     const offsetX = (spacerW - PAGE_W * scale) / 2 - scrollRef.current.left;
-    const offsetY = PADDING + 44 - scrollRef.current.top;
+    const offsetY = PADDING + 190 - scrollRef.current.top;
     return { scale, offsetX, offsetY, spacerW, spacerH };
   }, [zoom, pageCount]);
 
@@ -423,6 +425,15 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const visTop = -offsetY / scale - 40;
     const visBottom = (h - offsetY) / scale + 40;
 
+    if (activeNote?.title) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.96)';
+      ctx.font = `700 ${34 / scale}px Silkscreen, "JetBrains Mono", monospace`;
+      ctx.textBaseline = 'bottom';
+      ctx.fillText(activeNote.title, 0, -42 / scale, PAGE_W);
+      ctx.restore();
+    }
+
     for (let i = 0; i < pageCount; i++) {
       const pageY = i * PITCH;
       if (pageY + PAGE_H < visTop || pageY > visBottom) continue;
@@ -546,7 +557,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     }
 
     ctx.restore();
-  }, [activeStrokes, activeNote?.pageBackgrounds, activeNote?.images, layout, pageCount, paperStyle, selectedStrokeIds, selectedImageId, tool, setBackgroundRevision]);
+  }, [activeStrokes, activeNote?.title, activeNote?.pageBackgrounds, activeNote?.images, layout, pageCount, paperStyle, selectedStrokeIds, selectedImageId, tool, setBackgroundRevision]);
 
   /* ---------- sizing & scroll tracking ---------- */
 
@@ -833,6 +844,42 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       showToast('Could not add that image');
     }
   }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
+
+  const pasteImageFromClipboard = useCallback(async () => {
+    setPasteMenu(null);
+    if (!navigator.clipboard?.read) {
+      showToast('Clipboard access is unavailable here. Use Insert Image instead.');
+      return;
+    }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((value) => value.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/svg+xml' ? 'svg' : 'jpg';
+        await addImageFile(new File([blob], `pasted-image.${extension}`, { type }));
+        return;
+      }
+      showToast('No image found on the clipboard. Copy an image first.');
+    } catch (error) {
+      console.error('[Canvas] clipboard image paste failed:', error);
+      showToast('Clipboard access was blocked. Use Insert Image instead.');
+    }
+  }, [addImageFile, showToast]);
+
+  useEffect(() => {
+    if (!pasteMenu) return;
+    const closeIfOutside = (event: PointerEvent) => {
+      if (!pasteMenuRef.current?.contains(event.target as Node)) setPasteMenu(null);
+    };
+    window.addEventListener('pointerdown', closeIfOutside, true);
+    return () => window.removeEventListener('pointerdown', closeIfOutside, true);
+  }, [pasteMenu]);
+
+  useEffect(() => () => {
+    if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
+  }, []);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -1437,6 +1484,34 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
           event.target.value = '';
         }}
       />
+      {pasteMenu && (
+        <div
+          ref={pasteMenuRef}
+          className="popover-panel no-drag"
+          role="menu"
+          aria-label="Canvas image actions"
+          onPointerDown={(event) => event.stopPropagation()}
+          style={{
+            position: 'fixed',
+            left: Math.max(8, Math.min(pasteMenu.x, window.innerWidth - 210)),
+            top: Math.max(8, Math.min(pasteMenu.y, window.innerHeight - 116)),
+            width: 202,
+            padding: 8,
+            zIndex: 240,
+          }}
+        >
+          <div className="section-header" style={{ padding: '4px 8px', marginBottom: 4 }}>Add to this page</div>
+          <button className="menu-item" role="menuitem" onClick={() => void pasteImageFromClipboard()}>
+            <Icon name="copy" size={16} color="var(--cyan)" />
+            <span>Paste image</span>
+          </button>
+          <button className="menu-item" role="menuitem" onClick={() => { setPasteMenu(null); imageInputRef.current?.click(); }}>
+            <Icon name="image" size={16} color="var(--accent)" />
+            <span>Choose image…</span>
+          </button>
+          <div style={{ padding: '5px 8px 2px', color: 'var(--text-dim)', fontSize: 10 }}>Hold the canvas in Pen Mode to open this menu.</div>
+        </div>
+      )}
 
       {/* Main canvas area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
@@ -1451,12 +1526,12 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               link.click();
             }}
             title={`Open ${activeNote.attachment.name}`}
-            style={{ position: 'absolute', top: 10, left: 210, zIndex: 66, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}
+            style={{ position: 'absolute', top: 52, left: 12, zIndex: 66, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}
           >
             Open source · {activeNote.attachment.name}
           </button>
         )}
-        {/* Top-left: Back + inline editable Note Title */}
+        {/* Top-left: Back and image controls */}
         <div
           className="glass-panel no-drag"
           style={{
@@ -1481,50 +1556,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
             <Icon name="arrow-left" size={16} />
           </button>
 
-          {editingTitle ? (
-            <input
-              autoFocus
-              className="input"
-              value={titleDraft}
-              onChange={(e) => setTitleDraft(e.target.value)}
-              onBlur={() => {
-                const clean = titleDraft.trim() || 'Untitled Note';
-                if (activeNoteId) updateNote(activeNoteId, { title: clean });
-                setEditingTitle(false);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  const clean = titleDraft.trim() || 'Untitled Note';
-                  if (activeNoteId) updateNote(activeNoteId, { title: clean });
-                  setEditingTitle(false);
-                } else if (e.key === 'Escape') {
-                  setEditingTitle(false);
-                }
-              }}
-              style={{ padding: '4px 8px', fontSize: 13, width: 180 }}
-            />
-          ) : (
-            <button
-              onClick={() => {
-                setTitleDraft(activeNote?.title || 'Untitled Note');
-                setEditingTitle(true);
-              }}
-              title="Click to rename note"
-              style={{
-                fontSize: 13,
-                fontWeight: 700,
-                color: 'var(--text)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-                maxWidth: 200,
-                padding: '4px 6px',
-                borderRadius: 6,
-              }}
-            >
-              {activeNote?.title || 'Untitled Note'}
-            </button>
-          )}
           <button
             className="icon-btn"
             title="Insert image · or paste an image with Ctrl+V"
@@ -1750,6 +1781,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
                 if (event.pointerType === 'mouse') return;
                 if (!event.isPrimary) return;
                 event.preventDefault();
+                setPasteMenu(null);
                 if (penMode && event.pointerType === 'touch') {
                   const point = toPage(event.clientX, event.clientY);
                   if (tool !== 'hand' && imageAtPoint(point)) {
@@ -1764,13 +1796,44 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
                     scrollTop: boxRef.current?.scrollTop ?? 0,
                   };
                   event.currentTarget.setPointerCapture(event.pointerId);
+                  touchHoldStartRef.current = { x: event.clientX, y: event.clientY };
+                  if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
+                  const holdX = event.clientX;
+                  const holdY = event.clientY;
+                  touchHoldTimerRef.current = setTimeout(() => {
+                    drawingRef.current = false;
+                    panRef.current = null;
+                    touchHoldTimerRef.current = null;
+                    setPasteMenu({ x: holdX, y: holdY });
+                  }, 620);
                   return;
                 }
                 startStroke(event);
               }}
-              onPointerMove={(event) => { if (event.pointerType !== 'mouse') moveStroke(event); }}
-              onPointerUp={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
-              onPointerCancel={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
+              onPointerMove={(event) => {
+                if (event.pointerType === 'touch' && touchHoldTimerRef.current && touchHoldStartRef.current && Math.hypot(event.clientX - touchHoldStartRef.current.x, event.clientY - touchHoldStartRef.current.y) > 12) {
+                  clearTimeout(touchHoldTimerRef.current);
+                  touchHoldTimerRef.current = null;
+                  touchHoldStartRef.current = null;
+                }
+                if (event.pointerType !== 'mouse') moveStroke(event);
+              }}
+              onPointerUp={(event) => {
+                if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
+                touchHoldTimerRef.current = null;
+                touchHoldStartRef.current = null;
+                if (event.pointerType !== 'mouse') endStroke();
+              }}
+              onPointerCancel={(event) => {
+                if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
+                touchHoldTimerRef.current = null;
+                touchHoldStartRef.current = null;
+                if (event.pointerType !== 'mouse') endStroke();
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setPasteMenu({ x: event.clientX, y: event.clientY });
+              }}
               onMouseDown={(event) => {
                 event.preventDefault();
                 if (penMode) {
