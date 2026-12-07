@@ -2,8 +2,7 @@
   "appId": "com.qimmeh.bitpad",
   "productName": "BitPads",
   "directories": {
-    "output": "release",
-    "app": "dist"
+    "output": "release"
   },
   "files": [
     "dist/backend/**/*",
