@@ -47,6 +47,10 @@ function createWindow() {
   });
 
   const isDev = process.env.NODE_ENV === 'development';
+  // Set the desktop design scale in Electron itself so it is applied before
+  // the renderer mounts. App.tsx can then layer the user's fine adjustment on
+  // top of this baseline.
+  mainWindow.webContents.setZoomFactor(2.7);
   const load = async () => {
     if (isDev) {
       for (let i = 0; i < 50; i++) {
