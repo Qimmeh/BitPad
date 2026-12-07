@@ -182,11 +182,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const [showAiSidebar, setShowAiSidebar] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
-  const [pasteMenu, setPasteMenu] = useState<{ x: number; y: number } | null>(null);
-  const pasteMenuRef = useRef<HTMLDivElement>(null);
-  const touchHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchHoldStartRef = useRef<{ x: number; y: number } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -608,16 +605,63 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     draw();
   }, [draw, activeNoteId, noteStrokes, historyIndex, pageCount, zoom, paperStyle, selectedStrokeIds, selectedImageId]);
 
+  const saveViewport = useCallback((noteId = activeNoteId) => {
+    const box = boxRef.current;
+    if (!noteId || !box) return;
+    useAppStore.getState().saveNoteViewport(noteId, {
+      scrollLeft: box.scrollLeft,
+      scrollTop: box.scrollTop,
+      zoom: useAppStore.getState().zoom,
+    });
+  }, [activeNoteId]);
+
+  const scheduleViewportSave = useCallback(() => {
+    if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);
+    viewportSaveTimerRef.current = setTimeout(() => {
+      viewportSaveTimerRef.current = null;
+      saveViewport();
+    }, 180);
+  }, [saveViewport]);
+
+  useEffect(() => {
+    const noteId = activeNoteId;
+    const saved = activeNote?.viewport;
+    const box = boxRef.current;
+    if (!noteId || !box) return;
+    if (viewportSaveTimerRef.current) {
+      clearTimeout(viewportSaveTimerRef.current);
+      viewportSaveTimerRef.current = null;
+    }
+    const frame = requestAnimationFrame(() => {
+      box.scrollLeft = saved?.scrollLeft ?? 0;
+      box.scrollTop = saved?.scrollTop ?? 0;
+      scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+      if (saved) setZoom(saved.zoom);
+      draw();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeNoteId, activeNote?.viewport, draw, setZoom]);
+
+  useEffect(() => () => {
+    if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);
+    saveViewport();
+  }, [saveViewport]);
+
+  useEffect(() => {
+    scheduleViewportSave();
+  }, [zoom, scheduleViewportSave]);
+
   const handleScroll = useCallback(() => {
     const box = boxRef.current;
     if (!box) return;
     scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+    scheduleViewportSave();
     const { scale } = layout();
-    const centerWorldY = (box.scrollTop + box.clientHeight * 0.35 - PADDING - 44) / scale;
+    const centerWorldY = (box.scrollTop + box.clientHeight * 0.35 - PADDING - 190) / scale;
     const p = pageForY(centerWorldY);
     setCurrentPage(p);
     draw();
-  }, [draw, layout, pageForY]);
+  }, [draw, layout, pageForY, scheduleViewportSave]);
 
   const jumpToPage = useCallback(
     (pageIdx: number) => {
@@ -636,6 +680,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     let initialDistance = 0;
     let initialZoom = 1;
     let isPinching = false;
+    let pendingZoom = 1;
+    let frame = 0;
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
@@ -643,7 +689,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         initialDistance = Math.hypot(dx, dy);
-        initialZoom = zoom;
+        initialZoom = useAppStore.getState().zoom;
         e.preventDefault();
       }
     };
@@ -654,8 +700,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const currentDistance = Math.hypot(dx, dy);
       if (initialDistance > 0) {
-        const next = Math.max(0.25, Math.min(4, initialZoom * (currentDistance / initialDistance)));
-        if (next !== zoom) setZoom(next);
+        pendingZoom = Math.max(0.25, Math.min(4, initialZoom * (currentDistance / initialDistance)));
+        if (!frame) {
+          frame = requestAnimationFrame(() => {
+            frame = 0;
+            setZoom(pendingZoom);
+          });
+        }
       }
       e.preventDefault();
     };
@@ -671,12 +722,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     canvas.addEventListener('touchend', onTouchEnd, { passive: false });
     canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
     return () => {
+      if (frame) cancelAnimationFrame(frame);
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
       canvas.removeEventListener('touchend', onTouchEnd);
       canvas.removeEventListener('touchcancel', onTouchEnd);
     };
-  }, [zoom, setZoom]);
+  }, [setZoom]);
 
   /* ---------- keyboard shortcuts (Undo / Redo / Delete selection) ---------- */
   const handleUndoClick = useCallback(() => {
@@ -846,7 +898,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
 
   const pasteImageFromClipboard = useCallback(async () => {
-    setPasteMenu(null);
     if (!navigator.clipboard?.read) {
       showToast('Clipboard access is unavailable here. Use Insert Image instead.');
       return;
@@ -867,19 +918,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       showToast('Clipboard access was blocked. Use Insert Image instead.');
     }
   }, [addImageFile, showToast]);
-
-  useEffect(() => {
-    if (!pasteMenu) return;
-    const closeIfOutside = (event: PointerEvent) => {
-      if (!pasteMenuRef.current?.contains(event.target as Node)) setPasteMenu(null);
-    };
-    window.addEventListener('pointerdown', closeIfOutside, true);
-    return () => window.removeEventListener('pointerdown', closeIfOutside, true);
-  }, [pasteMenu]);
-
-  useEffect(() => () => {
-    if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
-  }, []);
 
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
@@ -1484,53 +1522,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
           event.target.value = '';
         }}
       />
-      {pasteMenu && (
-        <div
-          ref={pasteMenuRef}
-          className="popover-panel no-drag"
-          role="menu"
-          aria-label="Canvas image actions"
-          onPointerDown={(event) => event.stopPropagation()}
-          style={{
-            position: 'fixed',
-            left: Math.max(8, Math.min(pasteMenu.x, window.innerWidth - 210)),
-            top: Math.max(8, Math.min(pasteMenu.y, window.innerHeight - 116)),
-            width: 202,
-            padding: 8,
-            zIndex: 240,
-          }}
-        >
-          <div className="section-header" style={{ padding: '4px 8px', marginBottom: 4 }}>Add to this page</div>
-          <button className="menu-item" role="menuitem" onClick={() => void pasteImageFromClipboard()}>
-            <Icon name="copy" size={16} color="var(--cyan)" />
-            <span>Paste image</span>
-          </button>
-          <button className="menu-item" role="menuitem" onClick={() => { setPasteMenu(null); imageInputRef.current?.click(); }}>
-            <Icon name="image" size={16} color="var(--accent)" />
-            <span>Choose image…</span>
-          </button>
-          <div style={{ padding: '5px 8px 2px', color: 'var(--text-dim)', fontSize: 10 }}>Hold the canvas in Pen Mode to open this menu.</div>
-        </div>
-      )}
-
       {/* Main canvas area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
-        {activeNote?.attachment && (
-          <button
-            className="btn secondary no-drag"
-            onClick={() => {
-              const link = document.createElement('a');
-              link.href = activeNote.attachment!.dataUrl;
-              link.target = '_blank';
-              link.rel = 'noreferrer';
-              link.click();
-            }}
-            title={`Open ${activeNote.attachment.name}`}
-            style={{ position: 'absolute', top: 52, left: 12, zIndex: 66, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}
-          >
-            Open source · {activeNote.attachment.name}
-          </button>
-        )}
         {/* Top-left: Back and image controls */}
         <div
           className="glass-panel no-drag"
@@ -1780,8 +1773,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse') return;
                 if (!event.isPrimary) return;
-                event.preventDefault();
-                setPasteMenu(null);
                 if (penMode && event.pointerType === 'touch') {
                   const point = toPage(event.clientX, event.clientY);
                   if (tool !== 'hand' && imageAtPoint(point)) {
@@ -1796,43 +1787,17 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
                     scrollTop: boxRef.current?.scrollTop ?? 0,
                   };
                   event.currentTarget.setPointerCapture(event.pointerId);
-                  touchHoldStartRef.current = { x: event.clientX, y: event.clientY };
-                  if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
-                  const holdX = event.clientX;
-                  const holdY = event.clientY;
-                  touchHoldTimerRef.current = setTimeout(() => {
-                    drawingRef.current = false;
-                    panRef.current = null;
-                    touchHoldTimerRef.current = null;
-                    setPasteMenu({ x: holdX, y: holdY });
-                  }, 620);
                   return;
                 }
+                event.preventDefault();
                 startStroke(event);
               }}
-              onPointerMove={(event) => {
-                if (event.pointerType === 'touch' && touchHoldTimerRef.current && touchHoldStartRef.current && Math.hypot(event.clientX - touchHoldStartRef.current.x, event.clientY - touchHoldStartRef.current.y) > 12) {
-                  clearTimeout(touchHoldTimerRef.current);
-                  touchHoldTimerRef.current = null;
-                  touchHoldStartRef.current = null;
-                }
-                if (event.pointerType !== 'mouse') moveStroke(event);
-              }}
-              onPointerUp={(event) => {
-                if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
-                touchHoldTimerRef.current = null;
-                touchHoldStartRef.current = null;
-                if (event.pointerType !== 'mouse') endStroke();
-              }}
-              onPointerCancel={(event) => {
-                if (touchHoldTimerRef.current) clearTimeout(touchHoldTimerRef.current);
-                touchHoldTimerRef.current = null;
-                touchHoldStartRef.current = null;
-                if (event.pointerType !== 'mouse') endStroke();
-              }}
+              onPointerMove={(event) => { if (event.pointerType !== 'mouse') moveStroke(event); }}
+              onPointerUp={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
+              onPointerCancel={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
               onContextMenu={(event) => {
                 event.preventDefault();
-                setPasteMenu({ x: event.clientX, y: event.clientY });
+                void pasteImageFromClipboard();
               }}
               onMouseDown={(event) => {
                 event.preventDefault();
@@ -1859,6 +1824,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
                 left: 0,
                 display: 'block',
                 touchAction: 'none',
+                WebkitTouchCallout: 'default',
                 cursor:
                   tool === 'hand'
                     ? 'grab'

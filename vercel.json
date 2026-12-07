@@ -12,6 +12,9 @@
   "routes": [
     { "src": "/assets/(.*)", "dest": "/assets/$1" },
     { "src": "/bitpad-mascot.svg", "dest": "/bitpad-mascot.svg" },
+    { "src": "/apple-touch-icon.png", "dest": "/apple-touch-icon.png" },
+    { "src": "/bitpad-icon-192.png", "dest": "/bitpad-icon-192.png" },
+    { "src": "/bitpad-icon-512.png", "dest": "/bitpad-icon-512.png" },
     { "src": "/manifest.json", "dest": "/manifest.json" },
     { "src": "/(.*)", "dest": "/index.html", "status": 200 }
   ],

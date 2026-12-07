@@ -4,6 +4,25 @@ const PAGE_WIDTH = 794;
 const PAGE_HEIGHT = 1123;
 const MAX_PAGES = 80;
 
+/** Convert neutral PDF ink and paper to a dark-page equivalent, while keeping colored artwork intact. */
+function darkenPdfPage(canvas: HTMLCanvasElement): void {
+  const context = canvas.getContext('2d');
+  if (!context) return;
+  const image = context.getImageData(0, 0, canvas.width, canvas.height);
+  const pixels = image.data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    const red = pixels[i];
+    const green = pixels[i + 1];
+    const blue = pixels[i + 2];
+    if (Math.max(red, green, blue) - Math.min(red, green, blue) <= 28) {
+      pixels[i] = 255 - red;
+      pixels[i + 1] = 255 - green;
+      pixels[i + 2] = 255 - blue;
+    }
+  }
+  context.putImageData(image, 0, 0);
+}
+
 export type ImportedCourseFile = {
   dataUrl: string;
   pageBackgrounds: string[];
@@ -144,6 +163,7 @@ export async function importCourseFile(file: File): Promise<ImportedCourseFile> 
       canvas.width = Math.ceil(viewport.width);
       canvas.height = Math.ceil(viewport.height);
       await page.render({ canvasContext: canvas.getContext('2d')!, viewport }).promise;
+      darkenPdfPage(canvas);
       pageBackgrounds.push(canvas.toDataURL('image/jpeg', 0.88));
       canvas.width = 0;
       canvas.height = 0;

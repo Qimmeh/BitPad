@@ -39,6 +39,7 @@ export default function App() {
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
   const cloudSyncing = useRef(false);
+  const newNoteDrafts = useRef(new Map<string, { title: string; paperStyle?: PaperStyle }>());
 
   const setZoom = (factor: number) => {
     const next = Math.max(0.5, Math.min(2, Number(factor.toFixed(3))));
@@ -128,6 +129,7 @@ export default function App() {
               pageCount: full.pageCount,
               attachment: full.attachment,
               pageBackgrounds: full.pageBackgrounds,
+              viewport: full.viewport,
             });
             initHistory(full.strokes ?? []);
           }
@@ -268,6 +270,7 @@ export default function App() {
             pageCount: full.pageCount,
             attachment: full.attachment,
             pageBackgrounds: full.pageBackgrounds,
+            viewport: full.viewport,
           });
         } else {
           setStrokes([]);
@@ -289,6 +292,8 @@ export default function App() {
     if (view !== 'canvas') setPreviousView(view);
     const store = useAppStore.getState();
     const id = store.addNote({ title: title ?? 'Untitled Note', folderId, paperStyle });
+    const created = useAppStore.getState().notes.find((note) => note.id === id);
+    newNoteDrafts.current.set(id, { title: created?.title ?? title ?? 'Untitled Note', paperStyle: created?.paperStyle });
     setActiveNote(id);
     setActiveFolder(folderId);
     setStrokes([]);
@@ -319,6 +324,23 @@ export default function App() {
   };
 
   const exitCanvas = () => {
+    const id = activeNoteId;
+    if (id && newNoteDrafts.current.has(id)) {
+      const initial = newNoteDrafts.current.get(id)!;
+      const note = useAppStore.getState().notes.find((item) => item.id === id);
+      const hasContent = !!note && (
+        note.strokes.length > 0 ||
+        (note.texts?.length ?? 0) > 0 ||
+        (note.images?.length ?? 0) > 0 ||
+        (note.pageBackgrounds?.length ?? 0) > 0 ||
+        !!note.attachment ||
+        (note.pageCount ?? 1) > 1 ||
+        note.title !== initial.title ||
+        note.paperStyle !== initial.paperStyle
+      );
+      if (!hasContent) useAppStore.getState().deleteNote(id);
+      newNoteDrafts.current.delete(id);
+    }
     setActiveNote(null);
     setView(previousView);
   };
@@ -366,7 +388,6 @@ export default function App() {
     <ErrorBoundary>
       <div className="app-shell">
         <TitleBar
-          noteTitle={isCanvas ? notes.find((n) => n.id === activeNoteId)?.title : undefined}
           appZoom={appZoom}
           onAppZoomChange={setZoom}
         />

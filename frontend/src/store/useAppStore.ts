@@ -96,6 +96,7 @@ interface AppState {
   addFolder: (folder: { title?: string }) => string;
   addNote: (note: { title?: string; folderId?: string | null; paperStyle?: PaperStyle }) => string;
   updateNote: (id: string, patch: Partial<Note>) => void;
+  saveNoteViewport: (id: string, viewport: NonNullable<Note['viewport']>) => void;
   updateFolder: (id: string, patch: Partial<Folder>) => void;
   moveNoteToFolder: (noteId: string, folderId: string | null) => void;
   deleteNote: (id: string) => void;
@@ -254,6 +255,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       void db.saveNote(updated).catch((err) =>
         console.error('[bitpad] failed to persist note update:', err)
       );
+    }
+  },
+
+  saveNoteViewport: (id, viewport) => {
+    set((state) => ({
+      notes: state.notes.map((note) => note.id === id ? { ...note, viewport } : note),
+    }));
+    const updated = get().notes.find((note) => note.id === id);
+    if (updated) {
+      void db.saveNote(updated).catch((err) => console.error('[bitpad] failed to save note position:', err));
     }
   },
 
@@ -532,7 +543,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setErasing: (enabled) => set({ isErasing: enabled }),
 
-  setZoom: (z) => set({ zoom: Math.max(0.25, Math.min(4, Number(z.toFixed(2)))) }),
+  setZoom: (z) => set({ zoom: Math.max(0.25, Math.min(4, Number(z.toFixed(3)))) }),
 
   setLoading: (loading) => set({ isLoading: loading }),
 

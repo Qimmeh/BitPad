@@ -27,26 +27,30 @@ export default function Home({
   const initHistory = useAppStore((s) => s.initHistory);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [previews, setPreviews] = useState<Record<string, Stroke[]>>({});
+  const [previewBackgrounds, setPreviewBackgrounds] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const next: Record<string, Stroke[]> = {};
+      const backgrounds: Record<string, string> = {};
       const mem = useAppStore.getState().notes;
       for (const n of notes.slice(0, 8)) {
         const cached = mem.find((x) => x.id === n.id);
         if (cached && cached.strokes.length > 0) {
           next[n.id] = cached.strokes;
+          if (cached.pageBackgrounds?.[0]) backgrounds[n.id] = cached.pageBackgrounds[0];
           continue;
         }
         try {
           const full = await db.getNote(n.id);
           next[n.id] = full?.strokes ?? [];
+          if (full?.pageBackgrounds?.[0]) backgrounds[n.id] = full.pageBackgrounds[0];
         } catch {
           next[n.id] = [];
         }
       }
-      if (!cancelled) setPreviews(next);
+      if (!cancelled) { setPreviews(next); setPreviewBackgrounds(backgrounds); }
     })();
     return () => {
       cancelled = true;
@@ -330,7 +334,8 @@ export default function Home({
                   }}
                 >
                   <svg viewBox={`0 0 ${A4.width} ${A4.height}`} width="100%" height="100%" preserveAspectRatio="xMidYMin slice">
-                    <rect width={A4.width} height={A4.height} fill="#0d111a" />
+                    {!previewBackgrounds[note.id] && <rect width={A4.width} height={A4.height} fill="#0d111a" />}
+                    {previewBackgrounds[note.id] && <image href={previewBackgrounds[note.id]} x="0" y="0" width={A4.width} height={A4.height} preserveAspectRatio="xMidYMin slice" />}
                     {strokes.map((s) => {
                       if (s.points.length === 0) return null;
                       if (s.points.length === 1) {

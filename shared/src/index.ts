@@ -56,6 +56,7 @@ export type Note = {
   attachment?: { name: string; type: string; dataUrl: string };
   pageBackgrounds?: string[];
   images?: NoteImage[];
+  viewport?: { scrollLeft: number; scrollTop: number; zoom: number };
 };
 
 /* A4 page geometry at 96 CSS px per inch (210 × 297 mm). The canvas is laid
