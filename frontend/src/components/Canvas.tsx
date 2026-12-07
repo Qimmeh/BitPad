@@ -19,7 +19,7 @@ const PAGE_GAP = 28;
 const PADDING = 32;
 const HIGHLIGHTER_WIDTH = 18;
 const PITCH = PAGE_H + PAGE_GAP;
-const APP_ZOOM_STORAGE_KEY = 'bitpads-app-zoom-v5';
+const APP_ZOOM_STORAGE_KEY = 'bitpads-app-zoom-v6';
 
 function getAppZoomFactor() {
   const savedZoom = Number(window.localStorage.getItem(APP_ZOOM_STORAGE_KEY));

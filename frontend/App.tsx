@@ -43,7 +43,7 @@ export default function App() {
     const next = Math.max(0.5, Math.min(2, Number(factor.toFixed(3))));
     appZoomRef.current = next;
     setAppZoom(next);
-    localStorage.setItem('bitpads-app-zoom-v5', String(next));
+    localStorage.setItem('bitpads-app-zoom-v6', String(next));
     if (window.api?.setAppZoom) window.api.setAppZoom(getAppZoomMultiplier() * next);
     else document.documentElement.style.zoom = String(getAppZoomMultiplier() * next);
     setAppZoomNotice(`App size ${Math.round(next * 100)}%`);
@@ -56,7 +56,9 @@ export default function App() {
   }, [scanlines]);
 
   useEffect(() => {
-    const storageKey = 'bitpads-app-zoom-v5';
+    // Start from the intended platform baseline once after the broken shared
+    // zoom behavior. Old v5 values could leave the desktop app at half size.
+    const storageKey = 'bitpads-app-zoom-v6';
     const savedZoom = Number(localStorage.getItem(storageKey));
     const initialZoom = Number.isFinite(savedZoom) && savedZoom >= 0.5 && savedZoom <= 2 ? savedZoom : 1;
     appZoomRef.current = initialZoom;
