@@ -126,6 +126,8 @@ export default function App() {
               texts: full.texts ?? [],
               paperStyle: full.paperStyle,
               pageCount: full.pageCount,
+              attachment: full.attachment,
+              pageBackgrounds: full.pageBackgrounds,
             });
             initHistory(full.strokes ?? []);
           }
@@ -264,6 +266,8 @@ export default function App() {
             texts: full.texts ?? [],
             paperStyle: full.paperStyle,
             pageCount: full.pageCount,
+            attachment: full.attachment,
+            pageBackgrounds: full.pageBackgrounds,
           });
         } else {
           setStrokes([]);

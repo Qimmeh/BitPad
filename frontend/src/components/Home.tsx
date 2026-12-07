@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
+import { importCourseFile } from '@/lib/course-import';
 import { decodeNoteFile } from '@/lib/notability-import';
 import Icon from '@/components/Icon';
 import type { IconName } from '@/components/Icon';
@@ -62,11 +63,21 @@ export default function Home({
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.note')) {
-      alert('Please select a .note file (Notability export).');
-      return;
-    }
     try {
+      if (!file.name.toLowerCase().endsWith('.note')) {
+        const { dataUrl, pageBackgrounds } = await importCourseFile(file);
+        const title = file.name.replace(/\.[^.]+$/, '') || 'Imported Course File';
+        const id = addNote({ title, folderId: null });
+        const importedNote: Note = {
+          id, title, strokes: [], folderId: null, createdAt: Date.now(), updatedAt: Date.now(),
+          pageCount: pageBackgrounds.length, pageBackgrounds,
+          attachment: { name: file.name, type: file.type || 'application/octet-stream', dataUrl },
+        };
+        await db.saveNote(importedNote);
+        useAppStore.getState().updateNote(id, { attachment: importedNote.attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
+        onNoteSelect(id);
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const decoded = window.api?.notabilityImport
         ? await window.api.notabilityImport(buffer)
@@ -124,8 +135,8 @@ export default function Home({
       onClick: () => onCreateNote('dots'),
     },
     {
-      label: 'Import .note',
-      subtitle: 'Open Notability archive',
+      label: 'Import Course File',
+      subtitle: 'PDF, images, DOCX, PPTX, spreadsheets, text, or .note',
       icon: 'upload',
       color: 'var(--cyan)',
       onClick: handleImport,
@@ -146,7 +157,7 @@ export default function Home({
       <input
         ref={fileInputRef}
         type="file"
-        accept=".note"
+        accept=".note,.pdf,image/*,.docx,.pptx,.xlsx,.txt,.rtf,.md,.html,.csv"
         style={{ display: 'none' }}
         onChange={handleImportFile}
       />

@@ -6,6 +6,7 @@ import Icon from '@/components/Icon';
 import { useAuthUser } from '@/lib/useAuthUser';
 import { decodeNoteFile } from '@/lib/notability-import';
 import { db } from '@/lib/db';
+import { importCourseFile } from '@/lib/course-import';
 import type { Note, PaperStyle } from '@/types';
 
 const PAPER_CHOICES: { id: PaperStyle; label: string }[] = [
@@ -41,7 +42,17 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
     if (!file) return;
     setImportError('');
     try {
-      if (!file.name.toLowerCase().endsWith('.note')) throw new Error('Choose a .note file exported from Notability.');
+      if (!file.name.toLowerCase().endsWith('.note')) {
+        const { dataUrl, pageBackgrounds } = await importCourseFile(file);
+        const title = file.name.replace(/\.[^.]+$/, '') || 'Imported Course File';
+        const id = useAppStore.getState().addNote({ title, folderId: null });
+        const createdAt = Date.now();
+        const attachment = { name: file.name, type: file.type || 'application/octet-stream', dataUrl };
+        await db.saveNote({ id, title, strokes: [], folderId: null, createdAt, updatedAt: createdAt, pageCount: pageBackgrounds.length, pageBackgrounds, attachment });
+        useAppStore.getState().updateNote(id, { attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
+        onOpenNote(id);
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const decoded = window.api?.notabilityImport ? await window.api.notabilityImport(buffer) : await decodeNoteFile(buffer);
       const imported = decoded.notes?.[0];
@@ -66,7 +77,7 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
   const profileLabel = loading ? 'Checking account…' : user?.email ?? 'Local workspace';
   return (
     <SettingsFrame title="Settings" subtitle="Personalize your notebook and AI tools.">
-      <input ref={fileRef} type="file" accept=".note" hidden onChange={(event) => void importNote(event)} />
+      <input ref={fileRef} type="file" accept=".note,.pdf,image/*,.docx,.pptx,.xlsx,.txt,.rtf,.md,.html,.csv" hidden onChange={(event) => void importNote(event)} />
 
       <section style={{ ...card, display: 'flex', alignItems: 'center', gap: 14, padding: 16 }}>
         <div style={{ width: 48, height: 48, borderRadius: 14, display: 'grid', placeItems: 'center', flexShrink: 0, background: user ? 'rgba(52,211,153,.14)' : 'rgba(250,204,21,.12)', border: `1px solid ${user ? 'rgba(52,211,153,.4)' : 'rgba(250,204,21,.35)'}`, color: user ? 'var(--mint)' : 'var(--pixel-yellow)', fontWeight: 900, fontSize: 20 }}>
@@ -94,8 +105,8 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
           <button className={`btn ${scanlines ? 'primary' : 'secondary'}`} onClick={() => setScanlines(!scanlines)}>{scanlines ? 'ON' : 'OFF'}</button>
         </div>
         <div style={{ ...row, marginTop: 10 }}>
-          <div><strong>Import from Notability</strong><div style={muted}>Open a .note archive on this device</div></div>
-          <button className="btn secondary" onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Import .note</button>
+          <div><strong>Import course files</strong><div style={muted}>PDFs, images, DOCX, PPTX, XLSX, text, and Notability notes · 8 MB max · 80 pages</div></div>
+          <button className="btn secondary" onClick={() => fileRef.current?.click()}><Icon name="upload" size={14} /> Import file</button>
         </div>
         {importError && <div role="alert" style={{ marginTop: 9, color: 'var(--coral)', fontSize: 12 }}>{importError}</div>}
       </section>

@@ -208,7 +208,7 @@ export function MoreOptionsPopover({
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <button className="menu-item" onClick={onImportNoteFile}>
           <Icon name="upload" size={16} color="var(--cyan)" />
-          <span>Import Notability (.note)</span>
+          <span>Import course file (PDF, image, document, .note)</span>
         </button>
         <button className="menu-item" onClick={onExportNote}>
           <Icon name="download" size={16} color="var(--accent)" />

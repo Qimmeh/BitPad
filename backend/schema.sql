@@ -36,10 +36,16 @@ create table if not exists public.notes (
   folder_id text,
   paper_style text,
   page_count integer,
+  page_backgrounds jsonb,
+  attachment jsonb,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (owner_id, id)
 );
+
+-- Keep existing workspaces compatible with imported course documents.
+alter table public.notes add column if not exists page_backgrounds jsonb;
+alter table public.notes add column if not exists attachment jsonb;
 
 alter table public.notes enable row level security;
 alter table public.folders enable row level security;

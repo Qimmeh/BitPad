@@ -17,7 +17,10 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "pako": "^3.0.3",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.1.0"

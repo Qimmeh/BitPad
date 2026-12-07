@@ -5,6 +5,7 @@ import type { PaperStyle, ShapeKind, Stroke } from '@/types';
 import { A4 } from '@/types';
 import { cloneStrokes, createStroke, newStrokeId, strokeBounds } from '@/lib/strokes';
 import { decodeNoteFile } from '@/lib/notability-import';
+import { importCourseFile } from '@/lib/course-import';
 import { db } from '@/lib/db';
 import FloatingToolkit from '@/components/FloatingToolkit';
 import Icon from '@/components/Icon';
@@ -75,6 +76,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const backgroundImagesRef = useRef(new Map<string, HTMLImageElement>());
+  const [, setBackgroundRevision] = useState(0);
 
   const activeStrokeRef = useRef<Stroke | null>(null);
   const shapeStartRef = useRef<PagePoint | null>(null);
@@ -133,6 +136,9 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     () => notes.find((n) => n.id === activeNoteId) ?? null,
     [notes, activeNoteId]
   );
+  useEffect(() => {
+    backgroundImagesRef.current.clear();
+  }, [activeNoteId]);
   const noteStrokes = activeNote?.strokes ?? [];
   const paperStyle: PaperStyle = activeNote?.paperStyle ?? defaultPaperStyle;
 
@@ -394,8 +400,25 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       ctx.fillRect(0, pageY, PAGE_W, PAGE_H);
       ctx.restore();
 
+      const backgroundUrl = activeNote?.pageBackgrounds?.[i];
+      if (backgroundUrl) {
+        let image = backgroundImagesRef.current.get(backgroundUrl);
+        if (!image) {
+          image = new Image();
+          backgroundImagesRef.current.set(backgroundUrl, image);
+          image.onload = () => setBackgroundRevision((revision) => revision + 1);
+          image.src = backgroundUrl;
+        }
+        if (image.complete && image.naturalWidth > 0) {
+          ctx.drawImage(image, 0, pageY, PAGE_W, PAGE_H);
+        } else {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, pageY, PAGE_W, PAGE_H);
+        }
+      }
+
       /* Paper border & pattern */
-      paintPaperPattern(ctx, pageY, scale);
+      if (!backgroundUrl) paintPaperPattern(ctx, pageY, scale);
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
       ctx.lineWidth = 1 / scale;
       ctx.strokeRect(0, pageY, PAGE_W, PAGE_H);
@@ -453,7 +476,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     }
 
     ctx.restore();
-  }, [activeStrokes, layout, pageCount, paperStyle, selectedStrokeIds, tool]);
+  }, [activeStrokes, activeNote?.pageBackgrounds, layout, pageCount, paperStyle, selectedStrokeIds, tool, setBackgroundRevision]);
 
   /* ---------- sizing & scroll tracking ---------- */
 
@@ -944,7 +967,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     showToast('View exported as PNG');
   };
 
-  const exportFullPagesPng = () => {
+  const exportFullPagesPng = async () => {
     const offscreen = document.createElement('canvas');
     offscreen.width = PAGE_W;
     offscreen.height = pageCount * PAGE_H + Math.max(0, pageCount - 1) * PAGE_GAP;
@@ -953,11 +976,22 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
 
     ctx.fillStyle = '#0b101b';
     ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+    const backgrounds = activeNote?.pageBackgrounds ?? [];
     for (let i = 0; i < pageCount; i++) {
       const py = i * PITCH;
       ctx.fillStyle = '#0d111a';
       ctx.fillRect(0, py, PAGE_W, PAGE_H);
-      paintPaperPattern(ctx, py, 1);
+      const backgroundUrl = backgrounds[i];
+      if (backgroundUrl) {
+        let image = backgroundImagesRef.current.get(backgroundUrl);
+        if (!image) {
+          image = new Image();
+          backgroundImagesRef.current.set(backgroundUrl, image);
+          image.src = backgroundUrl;
+        }
+        if (!image.complete && 'decode' in image) await image.decode().catch(() => undefined);
+        if (image.naturalWidth > 0) ctx.drawImage(image, 0, py, PAGE_W, PAGE_H);
+      } else paintPaperPattern(ctx, py, 1);
     }
     for (const s of activeStrokes()) {
       paintStroke(ctx, s);
@@ -1020,11 +1054,19 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.note')) {
-      showToast('Please select a .note file');
-      return;
-    }
     try {
+      if (!file.name.toLowerCase().endsWith('.note')) {
+        const { dataUrl, pageBackgrounds } = await importCourseFile(file);
+        const title = file.name.replace(/\.[^.]+$/, '') || 'Imported Course File';
+        const id = addNote({ title, folderId: activeNote?.folderId ?? null });
+        const attachment = { name: file.name, type: file.type || 'application/octet-stream', dataUrl };
+        updateNote(id, { attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
+        const createdAt = Date.now();
+        await db.saveNote({ id, title, strokes: [], folderId: activeNote?.folderId ?? null, createdAt, updatedAt: createdAt, pageCount: pageBackgrounds.length, pageBackgrounds, attachment });
+        setOpenPopover(null);
+        showToast(`Imported "${file.name}"`);
+        return;
+      }
       const buffer = await file.arrayBuffer();
       const decoded = window.api?.notabilityImport
         ? await window.api.notabilityImport(buffer)
@@ -1052,7 +1094,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       showToast(`Imported "${file.name}"`);
     } catch (err) {
       console.error('[Canvas] import failed:', err);
-      showToast('Import failed');
+      showToast(err instanceof Error ? err.message : 'Import failed');
     }
   };
 
@@ -1098,13 +1140,29 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       <input
         ref={fileInputRef}
         type="file"
-        accept=".note"
+        accept=".note,.pdf,image/*,.docx,.pptx,.xlsx,.txt,.rtf,.md,.html,.csv"
         style={{ display: 'none' }}
         onChange={handleImportFile}
       />
 
       {/* Main canvas area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
+        {activeNote?.attachment && (
+          <button
+            className="btn secondary no-drag"
+            onClick={() => {
+              const link = document.createElement('a');
+              link.href = activeNote.attachment!.dataUrl;
+              link.target = '_blank';
+              link.rel = 'noreferrer';
+              link.click();
+            }}
+            title={`Open ${activeNote.attachment.name}`}
+            style={{ position: 'absolute', top: 10, left: 210, zIndex: 66, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}
+          >
+            Open source · {activeNote.attachment.name}
+          </button>
+        )}
         {/* Top-left: Back + inline editable Note Title */}
         <div
           className="glass-panel no-drag"

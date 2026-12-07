@@ -46,6 +46,7 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
         id: row.id, title: row.title, strokes: row.strokes ?? [], texts: row.texts ?? [],
         folderId: row.folder_id ?? null, paperStyle: row.paper_style ?? undefined,
         pageCount: row.page_count ?? undefined, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at),
+        pageBackgrounds: row.page_backgrounds ?? undefined, attachment: row.attachment ?? undefined,
       });
     }
   }
@@ -62,6 +63,7 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     const { error } = await supabase.from('notes').upsert(mergedNotes.map((n) => ({
       id: n.id, owner_id: ownerId, title: n.title, strokes: n.strokes ?? [], texts: n.texts ?? [],
       folder_id: n.folderId ?? null, paper_style: n.paperStyle ?? null, page_count: n.pageCount ?? null,
+      page_backgrounds: n.pageBackgrounds ?? null, attachment: n.attachment ?? null,
       created_at: new Date(n.createdAt).toISOString(), updated_at: new Date(n.updatedAt).toISOString(),
     })));
     if (error) throw error;
