@@ -21,6 +21,42 @@ export async function requestEmailSignInLink(email: string) {
   if (error) throw error;
 }
 
+export async function verifyPastedEmailSignInLink(value: string) {
+  if (!supabase) throw new Error('Account sync is not configured yet.');
+  if (value.length > 8192) throw new Error('That link is too long. Paste the sign-in link directly from the email.');
+
+  let initial: URL;
+  try {
+    initial = new URL(value.trim());
+  } catch {
+    throw new Error('Paste the full sign-in link from the email.');
+  }
+
+  const expectedOrigin = new URL(url).origin;
+  const candidates = [initial];
+  let verificationLink: URL | undefined;
+  for (let index = 0; index < candidates.length && index < 8; index++) {
+    const candidate = candidates[index];
+    if (candidate.origin === expectedOrigin && candidate.pathname.endsWith('/auth/v1/verify')) {
+      verificationLink = candidate;
+      break;
+    }
+    for (const value of candidate.searchParams.values()) {
+      if (!/^https?:\/\//i.test(value)) continue;
+      try { candidates.push(new URL(value)); } catch { /* Ignore unrelated tracking parameters. */ }
+    }
+  }
+
+  const tokenHash = verificationLink?.searchParams.get('token_hash') ?? verificationLink?.searchParams.get('token');
+  const type = verificationLink?.searchParams.get('type');
+  if (!tokenHash || type !== 'magiclink') {
+    throw new Error('Paste the original sign-in link from the email. If you already opened it in Safari, request a new link and paste it here without opening it.');
+  }
+
+  const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' });
+  if (error) throw error;
+}
+
 export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[]) {
   if (!supabase) return;
   const [remoteNotes, remoteFolders] = await Promise.all([
