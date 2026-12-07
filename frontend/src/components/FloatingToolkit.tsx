@@ -74,6 +74,8 @@ export default function FloatingToolkit() {
   const setTool = useAppStore((s) => s.setTool);
   const setPen = useAppStore((s) => s.setPen);
   const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
+  const zoom = useAppStore((s) => s.zoom);
+  const setZoom = useAppStore((s) => s.setZoom);
 
   /* ---------- dock / float state ---------- */
   const [dock, setDock] = useState<Dock>('top');
@@ -88,6 +90,7 @@ export default function FloatingToolkit() {
   const [isAdjusting, setIsAdjusting] = useState(false);
 
   const [showStylePicker, setShowStylePicker] = useState(false);
+  const [showMoreTools, setShowMoreTools] = useState(false);
 
   /* Sync slider value when store width changes externally. */
   useEffect(() => {
@@ -484,7 +487,7 @@ export default function FloatingToolkit() {
         <button
           onMouseDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
-          onClick={() => {}}
+          onClick={() => setShowMoreTools((prev) => !prev)}
           title="More tools"
           style={{
             width: isHorizontal ? 36 : TOOLBAR_W - 10,
@@ -532,6 +535,70 @@ export default function FloatingToolkit() {
           }}
         >
           ~
+        </button>
+      </div>
+
+      {/* Zoom controls — in / out / fit */}
+      <div style={rowStyle}>
+        <button
+          onClick={() => setZoom(Math.max(0.25, zoom - 0.25))}
+          title="Zoom out"
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+            border: '1px solid rgba(255,255,255,0.25)',
+            background: 'rgba(255,255,255,0.06)',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          −
+        </button>
+        <button
+          onClick={() => setZoom(Math.min(4, zoom + 0.25))}
+          title="Zoom in"
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 14,
+            border: '1px solid rgba(255,255,255,0.25)',
+            background: 'rgba(255,255,255,0.06)',
+            color: 'var(--text-muted)',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          +
+        </button>
+        <button
+          onClick={() => setZoom(1)}
+          title="Fit page"
+          style={{
+            width: 26,
+            height: 26,
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: 12,
+            border: zoom === 1 ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+            background: zoom === 1 ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
+            color: zoom === 1 ? 'var(--border-focus)' : 'var(--text-muted)',
+            cursor: 'pointer',
+            flexShrink: 0,
+          }}
+        >
+          1:1
         </button>
       </div>
 
@@ -705,6 +772,80 @@ export default function FloatingToolkit() {
               </button>
             );
           })}
+        </div>
+      )}
+
+      {/* More tools popup — hand tool, etc. */}
+      {showMoreTools && (
+        <div
+          style={{
+            position: 'absolute',
+            top: isHorizontal ? 'calc(100% + 6px)' : '100%',
+            left: isHorizontal ? 0 : 'calc(100% + 6px)',
+            right: isHorizontal ? 0 : undefined,
+            bottom: isHorizontal ? undefined : 0,
+            background: 'rgba(20, 18, 24, 0.9)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            border: '1px solid rgba(90, 74, 106, 0.35)',
+            borderRadius: 10,
+            padding: '8px 10px',
+            minWidth: isHorizontal ? '140px' : undefined,
+            minHeight: isHorizontal ? undefined : '140px',
+            boxShadow: '0 4px 16px rgba(0,0,0,0.35)',
+            zIndex: 51,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+          }}
+        >
+          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginBottom: 4 }}>
+            More tools
+          </div>
+          <button
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={() => { setTool('hand'); setShowMoreTools(false); }}
+            title="Hand tool"
+            style={{
+              width: isHorizontal ? 120 : 44,
+              height: isHorizontal ? 44 : 120,
+              borderRadius: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 16,
+              border: tool === 'hand' ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+              background: tool === 'hand' ? 'rgba(168, 85, 247, 0.2)' : 'rgba(255,255,255,0.06)',
+              color: tool === 'hand' ? 'var(--border-focus)' : 'var(--text-muted)',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            👋 Hand
+          </button>
+          <button
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
+            onClick={() => { setShowMoreTools(false); }}
+            title="Close"
+            style={{
+              width: isHorizontal ? 120 : 44,
+              height: isHorizontal ? 44 : 120,
+              borderRadius: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 16,
+              border: '1px solid rgba(255,255,255,0.25)',
+              background: 'rgba(255,255,255,0.06)',
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            ✕ Close
+          </button>
         </div>
       )}
 

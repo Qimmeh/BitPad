@@ -18,12 +18,16 @@ interface AppState {
   isLoading: boolean;
 
   /* Canvas UI */
-  tool: 'pen' | 'highlighter' | 'eraser' | 'lasso';
+  tool: 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand';
   penColor: string;
   penWidth: number;
   isErasing: boolean;
   palette: string[];
   selectedStrokeIds: string[];
+
+  /* Zoom — local canvas zoom, persisted per-app (not per-note). */
+  zoom: number;
+  setZoom: (z: number) => void;
 
   /* Actions */
   setNotes: (notes: Note[]) => void;
@@ -54,7 +58,7 @@ interface AppState {
   redo: () => void;
 
   setPen: (color: string, width: number) => void;
-  setTool: (tool: 'pen' | 'highlighter' | 'eraser' | 'lasso') => void;
+  setTool: (tool: 'pen' | 'highlighter' | 'eraser' | 'lasso' | 'hand') => void;
   setSelectedStrokeIds: (ids: string[]) => void;
   setErasing: (enabled: boolean) => void;
   setLoading: (loading: boolean) => void;
@@ -82,6 +86,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   isErasing: false,
   palette: DEFAULT_PALETTE,
   selectedStrokeIds: [],
+
+  /* Zoom */
+  zoom: 1,
 
   /* Stroke style */
   strokeStyle: 'uniform',
@@ -352,6 +359,8 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSelectedStrokeIds: (ids) => set({ selectedStrokeIds: ids }),
 
   setErasing: (enabled) => set({ isErasing: enabled }),
+
+  setZoom: (z) => set({ zoom: Math.max(0.25, Math.min(4, z)) }),
 
   setLoading: (loading) => set({ isLoading: loading }),
 

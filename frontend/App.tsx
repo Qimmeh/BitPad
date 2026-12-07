@@ -7,7 +7,6 @@
 import { useEffect, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
-import { supabase } from '@/lib/supabase';
 import Sidebar from '@/components/Sidebar';
 import Canvas from '@/components/Canvas';
 import Home from '@/components/Home';
@@ -107,7 +106,6 @@ export default function App() {
       timer = setTimeout(() => {
         void db
           .saveNote(cur)
-          .then(() => void supabase.pushNotes([cur]))
           .catch((err) => console.error('[bitpad] autosave failed:', err));
       }, 500);
     });

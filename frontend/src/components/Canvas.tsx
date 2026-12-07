@@ -37,10 +37,13 @@ export default function Canvas() {
   const penColor = useAppStore((s) => s.penColor);
   const penWidth = useAppStore((s) => s.penWidth);
   const activeNoteId = useAppStore((s) => s.activeNoteId);
+  const notes = useAppStore((s) => s.notes);
   const selectedStrokeIds = useAppStore((s) => s.selectedStrokeIds);
   const pushHistory = useAppStore((s) => s.pushHistory);
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
   const strokeStyle = useAppStore((s) => s.strokeStyle);
+  const zoom = useAppStore((s) => s.zoom);
+  const setZoom = useAppStore((s) => s.setZoom);
 
   /* ---------- infinite pages ---------- */
   const [pageCount, setPageCount] = useState(1);
@@ -84,12 +87,13 @@ export default function Canvas() {
 
   const layout = useCallback(() => {
     const { w, h } = sizeRef.current;
-    const scale = Math.max(
+    const baseScale = Math.max(
       0.05,
       Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2) / PAGE_H)
     );
+    const scale = baseScale * zoom;
     return { scale, offsetX: (w - PAGE_W * scale) / 2, offsetY: 0 };
-  }, [activeNoteId]);
+  }, [activeNoteId, zoom]);
 
   const toPage = useCallback(
     (clientX: number, clientY: number): PagePoint & { page: number } => {
@@ -290,6 +294,54 @@ export default function Canvas() {
     return unsub;
   }, [draw]);
 
+  /* ---------- pinch-to-zoom (iPad / touch) ---------- */
+  useEffect(() => {
+    let initialDistance = 0;
+    let initialZoom = 1;
+    let isPinching = false;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        isPinching = true;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        initialDistance = Math.hypot(dx, dy);
+        initialZoom = zoom;
+        e.preventDefault();
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!isPinching || e.touches.length !== 2) return;
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const currentDistance = Math.hypot(dx, dy);
+      if (initialDistance > 0) {
+        const scale = currentDistance / initialDistance;
+        const next = Math.max(0.25, Math.min(4, initialZoom * scale));
+        if (next !== zoom) setZoom(next);
+      }
+      e.preventDefault();
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) isPinching = false;
+    };
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.addEventListener('touchstart', onTouchStart, { passive: false });
+    canvas.addEventListener('touchmove', onTouchMove, { passive: false });
+    canvas.addEventListener('touchend', onTouchEnd, { passive: false });
+    canvas.addEventListener('touchcancel', onTouchEnd, { passive: false });
+    return () => {
+      canvas.removeEventListener('touchstart', onTouchStart);
+      canvas.removeEventListener('touchmove', onTouchMove);
+      canvas.removeEventListener('touchend', onTouchEnd);
+      canvas.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [zoom, setZoom]);
+
   /* ---------- pointer handlers ---------- */
 
   const startStroke = useCallback(
@@ -297,6 +349,21 @@ export default function Canvas() {
       console.log('[Canvas] pointerDown:', e.clientX, e.clientY, 'tool:', tool);
       if (e.button !== 0) return;
       const p = toPage(e.clientX, e.clientY);
+
+      /* Hand tool — pan the canvas instead of drawing */
+      if (tool === 'hand') {
+        drawingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        panRef.current = {
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: boxRef.current?.scrollLeft ?? 0,
+          scrollTop: boxRef.current?.scrollTop ?? 0,
+        };
+        e.currentTarget.style.cursor = 'grabbing';
+        return;
+      }
+
       if (!inPage(p)) return;
       e.currentTarget.setPointerCapture(e.pointerId);
       drawingRef.current = true;
@@ -337,6 +404,18 @@ export default function Canvas() {
   const moveStroke = useCallback(
     (e: React.PointerEvent<HTMLCanvasElement>) => {
       if (!drawingRef.current) return;
+
+      /* Hand tool — pan by scrolling the container */
+      if (tool === 'hand' && panRef.current) {
+        const box = boxRef.current;
+        if (!box) return;
+        const dx = e.clientX - panRef.current.startX;
+        const dy = e.clientY - panRef.current.startY;
+        box.scrollLeft = panRef.current.scrollLeft - dx;
+        box.scrollTop = panRef.current.scrollTop - dy;
+        return;
+      }
+
       const p = toPage(e.clientX, e.clientY);
       if (tool === 'lasso') {
         lassoRef.current.push({ x: p.x, y: p.y });
@@ -384,12 +463,15 @@ export default function Canvas() {
     }
     lassoRef.current = [];
     activeStrokeRef.current = null;
-    if (tool !== 'lasso') {
+    if (tool !== 'lasso' && tool !== 'hand') {
       void pushHistory(activeStrokes());
       maybeAddPage();
     }
     draw();
   }, [activeStrokes, draw, setSelectedStrokeIds, tool, pushHistory, maybeAddPage]);
+
+  /* ---------- hand tool pan state ---------- */
+  const panRef = useRef<{ startX: number; startY: number; scrollLeft: number; scrollTop: number } | null>(null);
 
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
@@ -443,7 +525,7 @@ export default function Canvas() {
         }}
       >
         <button
-          onClick={() => { undo(); draw(); }}
+          onClick={() => undo()}
           title="Undo"
           style={{
             width: 30,
@@ -462,7 +544,7 @@ export default function Canvas() {
           ↩
         </button>
         <button
-          onClick={() => { redo(); draw(); }}
+          onClick={() => redo()}
           title="Redo"
           style={{
             width: 30,
@@ -481,7 +563,15 @@ export default function Canvas() {
           ↪
         </button>
         <button
-          title="Share"
+          onClick={() => {
+            const canvas = canvasRef.current;
+            if (!canvas) return;
+            const link = document.createElement('a');
+            link.download = `${(notes.find((n) => n.id === activeNoteId)?.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+          }}
+          title="Share (export PNG)"
           style={{
             width: 30,
             height: 30,
@@ -499,7 +589,16 @@ export default function Canvas() {
           ⤢
         </button>
         <button
-          title="More"
+          onClick={() => {
+            const note = notes.find((n) => n.id === activeNoteId);
+            if (!note) return;
+            const data = new Blob([JSON.stringify({ title: note.title, strokes: note.strokes }, null, 2)], { type: 'application/json' });
+            const link = document.createElement('a');
+            link.download = `${note.title.replace(/[^a-z0-9_-]/gi, '_')}.json`;
+            link.href = URL.createObjectURL(data);
+            link.click();
+          }}
+          title="More (export JSON)"
           style={{
             width: 30,
             height: 30,
@@ -517,6 +616,9 @@ export default function Canvas() {
           ⋯
         </button>
         <button
+          onClick={() => {
+            alert('AI tools coming soon — chat with your notes, auto-summaries, and smart search.');
+          }}
           title="AI tools"
           style={{
             width: 30,

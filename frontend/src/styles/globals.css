@@ -312,3 +312,54 @@ button {
   background-size: 100% 4px;
   opacity: 0.3;
 }
+
+/* ---------- iPad / PWA safe areas & touch optimization ---------- */
+
+/* Safe area insets for devices with notches / home indicators */
+:root {
+  --safe-area-inset-top: env(safe-area-inset-top);
+  --safe-area-inset-bottom: env(safe-area-inset-bottom);
+  --safe-area-inset-left: env(safe-area-inset-left);
+  --safe-area-inset-right: env(safe-area-inset-right);
+}
+
+/* Prevent pull-to-refresh and overscroll on iOS */
+html, body, #root {
+  overscroll-behavior: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Canvas and page container — respect safe areas */
+#root > div {
+  padding-top: max(12px, var(--safe-area-inset-top));
+  padding-bottom: max(12px, var(--safe-area-inset-bottom));
+  padding-left: max(12px, var(--safe-area-inset-left));
+  padding-right: max(12px, var(--safe-area-inset-right));
+}
+
+/* Touch targets — minimum 44x44 for iPad accessibility */
+button[role="button"],
+.btn,
+button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Prevent text selection during drawing / panning */
+canvas,
+.no-drag,
+.glass-panel {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* iOS tap highlight removal for interactive elements */
+button, .btn, [role="button"] {
+  -webkit-tap-highlight-color: rgba(168, 85, 247, 0.2);
+}
+
+/* Larger touch-friendly canvas container */
+#root > div > div[style*="flex: 1"] {
+  touch-action: pan-y;
+}

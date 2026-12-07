@@ -1,6 +1,8 @@
 /* frontend/src/components/Home.tsx — Notability home dashboard (Codédex dark theme) */
+import { useRef } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import { db } from '@/lib/db';
+import { decodeNoteFile } from '@/lib/notability-import';
 import type { Note } from '@/types';
 
 export default function Home({
@@ -13,6 +15,7 @@ export default function Home({
   onCreateNote?: () => void;
 }) {
   const { addNote, setActiveNote, setStrokes } = useAppStore();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   /* Creating is owned by App (so the new note opens on the canvas); only
    * fall back to a local create if no handler was passed. */
@@ -27,6 +30,47 @@ export default function Home({
       if (note) setStrokes(note.strokes || []);
     })();
     setActiveNote(id);
+  };
+
+  const handleImport = () => {
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.value = '';
+    input.click();
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.note')) {
+      alert('Please select a .note file (Notability export).');
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      const { notes: imported } = decodeNoteFile(buffer);
+      if (!imported || imported.length === 0) {
+        alert('No notes found in that .note file.');
+        return;
+      }
+      const note = imported[0];
+      const id = addNote({
+        title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
+      });
+      setStrokes(note.strokes ?? []);
+      setActiveNote(id);
+      (async () => {
+        try {
+          await db.createNote({ id, title: note.title, folderId: null });
+          await db.saveNote({ ...note, id });
+        } catch (err) {
+          console.error('[bitpad] failed to persist imported note:', err);
+        }
+      })();
+    } catch (err) {
+      console.error('[bitpad] import failed:', err);
+      alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
+    }
   };
 
   const now = new Date();
@@ -59,6 +103,13 @@ export default function Home({
     >
       {/* Scrollable dashboard body */}
       <main style={{ flex: 1, overflowY: 'auto', padding: '32px 40px' }}>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".note"
+          style={{ display: 'none' }}
+          onChange={handleImportFile}
+        />
         {/* Centered date header */}
         <div
           style={{
@@ -96,11 +147,11 @@ export default function Home({
             marginBottom: 40,
           }}
         >
-          {quickActions.map((a) => (
-            <button
-              key={a.label}
-              className="btn"
-              onClick={handleNewNote}
+          { quickActions.map((a) => (
+                  <button
+                    key={a.label}
+                    className="btn"
+                    onClick={a.label === 'Import a file' ? handleImport : handleNewNote}
               style={{
                 borderRadius: 14,
                 background: 'rgba(255,255,255,0.03)',
