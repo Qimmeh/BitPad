@@ -1,11 +1,13 @@
 /* frontend/src/components/Sidebar.tsx — Codédex-styled navigation & folder sidebar. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { useAppStore } from '@/store/useAppStore';
 import { decodeNoteFile } from '@/lib/notability-import';
 import { db } from '@/lib/db';
 import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
 import AccountSettingsPanel from '@/components/AccountSettingsPanel';
+import { supabase } from '@/lib/supabase';
 import type { IconName } from '@/components/Icon';
 import type { Folder, Note, PaperStyle } from '@/types';
 
@@ -48,6 +50,7 @@ export default function Sidebar({
   const [draft, setDraft] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'general' | 'ai' | 'account'>('general');
+  const [accountUser, setAccountUser] = useState<User | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -61,6 +64,18 @@ export default function Sidebar({
   const addNote = useAppStore((s) => s.addNote);
   const setStrokes = useAppStore((s) => s.setStrokes);
   const initHistory = useAppStore((s) => s.initHistory);
+
+  useEffect(() => {
+    if (!supabase) return;
+    void supabase.auth.getUser().then(({ data }) => setAccountUser(data.user));
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setAccountUser(session?.user ?? null));
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const openAccountSettings = () => {
+    setSettingsTab('account');
+    setShowSettings(true);
+  };
 
   const commitRename = () => {
     if (editingId) {
@@ -356,6 +371,50 @@ export default function Sidebar({
             }}
           >
             {notes.length} notes · {unfiledCount} unfiled
+          </div>
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--border)' }}>
+            <div className="section-header" style={{ margin: '0 0 7px 2px' }}>User</div>
+            <button
+              type="button"
+              aria-label={accountUser ? `Account: ${accountUser.email}` : 'Sign in to your account'}
+              onClick={openAccountSettings}
+              style={{
+                width: '100%',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '9px 10px',
+                borderRadius: 10,
+                border: '1px solid var(--border)',
+                background: 'var(--surface)',
+                color: 'var(--text)',
+                textAlign: 'left',
+                cursor: 'pointer',
+              }}
+            >
+              <span style={{
+                width: 32,
+                height: 32,
+                flexShrink: 0,
+                borderRadius: 9,
+                display: 'grid',
+                placeItems: 'center',
+                background: accountUser ? 'rgba(34, 197, 94, 0.16)' : 'rgba(250, 204, 21, 0.12)',
+                border: `1px solid ${accountUser ? 'rgba(34, 197, 94, 0.38)' : 'rgba(250, 204, 21, 0.35)'}`,
+                color: accountUser ? '#86efac' : 'var(--pixel-yellow)',
+                fontWeight: 900,
+                fontSize: 14,
+              }}>{(accountUser?.email?.[0] ?? 'U').toUpperCase()}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: 'block', fontSize: 12, fontWeight: 800, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {accountUser?.email ?? 'Local workspace'}
+                </span>
+                <span style={{ display: 'block', marginTop: 3, fontSize: 10, color: accountUser ? '#86efac' : 'var(--text-dim)', fontFamily: 'var(--font-mono)' }}>
+                  {accountUser ? 'SIGNED IN · SYNC ON' : 'SIGN IN TO SYNC'}
+                </span>
+              </span>
+              <Icon name="chevron-right" size={14} color="var(--text-dim)" />
+            </button>
           </div>
         </div>
       </aside>
