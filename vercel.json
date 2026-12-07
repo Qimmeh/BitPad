@@ -11,6 +11,8 @@
   ],
   "routes": [
     { "src": "/assets/(.*)", "dest": "/assets/$1" },
+    { "src": "/bitpad-mascot.svg", "dest": "/bitpad-mascot.svg" },
+    { "src": "/manifest.json", "dest": "/manifest.json" },
     { "src": "/(.*)", "dest": "/index.html", "status": 200 }
   ],
   "framework": null
