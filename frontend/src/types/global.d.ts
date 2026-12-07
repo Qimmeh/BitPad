@@ -13,6 +13,8 @@ declare global {
       createNote: (note: any) => Promise<any>;
       saveNote: (note: any) => Promise<any>;
       deleteNote: (id: string) => Promise<any>;
+      notabilityImport: () => void;
+      notabilityExport: () => void;
     };
-  }
+  };
 }

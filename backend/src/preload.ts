@@ -41,6 +41,9 @@ const api = {
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
   maximizeWindow: () => ipcRenderer.invoke('window:maximize'),
   closeWindow: () => ipcRenderer.invoke('window:close'),
+  /* Notability import/export */
+  notabilityImport: () => ipcRenderer.invoke('notability:import'),
+  notabilityExport: () => ipcRenderer.invoke('notability:export'),
 };
 
 contextBridge.exposeInMainWorld('api', api);

@@ -129,6 +129,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       notes: [full, ...state.notes],
       activeNoteId: id,
       activeFolderId: note.folderId ?? null,
+      history: [[]],
+      historyIndex: 0,
     }));
     /* Persist to disk (local-first). Fire-and-forget. */
     void db.createNote({ id, title: note.title, folderId: full.folderId }).catch(
@@ -303,7 +305,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   undo: () => {
-    const id = useAppStore.getState().activeNoteId;
+    const id = get().activeNoteId;
     if (!id) return;
     set((state) => {
       if (state.historyIndex <= 0) return state;
@@ -320,7 +322,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   redo: () => {
-    const id = useAppStore.getState().activeNoteId;
+    const id = get().activeNoteId;
     if (!id) return;
     set((state) => {
       if (state.historyIndex >= state.history.length - 1) return state;

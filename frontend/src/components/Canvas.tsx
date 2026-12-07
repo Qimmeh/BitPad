@@ -61,7 +61,7 @@ export default function Canvas() {
   const activeStrokes = useCallback((): Stroke[] => {
     const { notes, activeNoteId: id } = useAppStore.getState();
     return notes.find((n) => n.id === id)?.strokes ?? [];
-  }, []);
+  }, [activeNoteId]);
 
   /* Add a new blank page when the user finishes drawing on the last page and
    * that page already has content. */
@@ -89,7 +89,7 @@ export default function Canvas() {
       Math.min((w - PADDING * 2) / PAGE_W, (h - PADDING * 2) / PAGE_H)
     );
     return { scale, offsetX: (w - PAGE_W * scale) / 2, offsetY: 0 };
-  }, []);
+  }, [activeNoteId]);
 
   const toPage = useCallback(
     (clientX: number, clientY: number): PagePoint & { page: number } => {
@@ -114,7 +114,7 @@ export default function Canvas() {
   const inPage = useCallback((p: PagePoint & { page: number }) => {
     const localY = p.y - p.page * (PAGE_H + PAGE_GAP);
     return p.x >= 0 && localY >= 0 && p.x <= PAGE_W && localY <= PAGE_H;
-  }, []);
+  }, [activeNoteId]);
 
   /* ---------- painting ---------- */
 

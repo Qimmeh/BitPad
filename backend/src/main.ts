@@ -163,6 +163,30 @@ ipcMain.handle('notes:delete', async (_e, id: string) => {
   return { ok: true };
 });
 
+/* ---------- IPC: Notability import/export ---------- */
+
+import { decodeNoteFile, encodeNoteFile } from '@/shared/notability';
+
+ipcMain.handle('notability:import', async (_e, buffer: ArrayBuffer): Promise<{ notes: any[]; folders: any[] }> => {
+  try {
+    const result = await decodeNoteFile(buffer);
+    return result;
+  } catch (err) {
+    console.error('[bitpad] Notability import error:', err);
+    return { notes: [], folders: [] };
+  }
+});
+
+ipcMain.handle('notability:export', async (_e, notes: any[]): Promise<Uint8Array> => {
+  try {
+    const zipBuffer = await encodeNoteFile(notes);
+    return zipBuffer;
+  } catch (err) {
+    console.error('[bitpad] Notability export error:', err);
+    return new Uint8Array(0);
+  }
+});
+
 /* ---------- IPC: folders ---------- */
 
 ipcMain.handle('folders:list', async () => {

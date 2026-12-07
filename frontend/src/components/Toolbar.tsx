@@ -89,6 +89,47 @@ export default function Toolbar() {
         Clear
       </button>
 
+      {/* Notability import/export buttons */}
+      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+        <button
+          onClick={() => {
+            // Trigger Notability import via IPC
+            // @ts-ignore
+            window.api?.notabilityImport?.();
+          }}
+          title="Import Notability"
+          style={ {
+            padding: "6px 10px",
+            borderRadius: 4,
+            background: "transparent",
+            color: "#A855F7",
+            fontSize: 11,
+            fontWeight: 800,
+            fontFamily: "Courier New, monospace",
+            border: "2px solid #A855F7",
+          }}>
+          ↺
+        </button>
+        <button
+          onClick={() => {
+            // Trigger Notability export via IPC
+            // @ts-ignore
+            window.api?.notabilityExport?.();
+          }}
+          title="Export Notability"
+          style={ {
+            padding: "6px 10px",
+            borderRadius: 4,
+            background: "transparent",
+            color: "#A855F7",
+            fontSize: 11,
+            fontWeight: 800,
+            fontFamily: "Courier New, monospace",
+            border: "2px solid #A855F7",
+          }}>
+          ⤓
+        </button>
+      </div>
       <div style={{ flex: 1 }}></div>
 
       {/* Pixel color swatches (shared Paleto 16-color palette) */}
