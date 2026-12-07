@@ -285,14 +285,21 @@ export default function Canvas() {
     draw();
   }, [draw, activeNoteId, pageCount]);
 
+  /* Track last known stroke length for the active note to detect undo/redo changes. */
+  const [lastStrokeLength, setLastStrokeLength] = useState<number | null>(null);
+
   useEffect(() => {
-    const unsub = useAppStore.subscribe((state, prev) => {
-      const cur = state.notes.find((n) => n.id === state.activeNoteId)?.strokes.length;
-      const old = prev.notes.find((n) => n.id === prev.activeNoteId)?.strokes.length;
-      if (cur !== old) draw();
+    /* v5 subscribe: listener receives only current state; use getState() for prev. */
+    const unsub = useAppStore.subscribe((state) => {
+      const id = state.activeNoteId;
+      const cur = id ? state.notes.find((n) => n.id === id)?.strokes.length ?? 0 : 0;
+      if (cur !== lastStrokeLength) {
+        setLastStrokeLength(cur);
+        draw();
+      }
     });
     return unsub;
-  }, [draw]);
+  }, [draw, lastStrokeLength]);
 
   /* ---------- pinch-to-zoom (iPad / touch) ---------- */
   useEffect(() => {
@@ -475,6 +482,12 @@ export default function Canvas() {
 
   const undo = useAppStore((s) => s.undo);
   const redo = useAppStore((s) => s.redo);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 1500);
+  };
 
   return (
     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0, position: 'relative' }}>
@@ -525,7 +538,10 @@ export default function Canvas() {
         }}
       >
         <button
-          onClick={() => undo()}
+          onClick={() => {
+            undo();
+            draw();
+          }}
           title="Undo"
           style={{
             width: 30,
@@ -544,7 +560,10 @@ export default function Canvas() {
           ↩
         </button>
         <button
-          onClick={() => redo()}
+          onClick={() => {
+            redo();
+            draw();
+          }}
           title="Redo"
           style={{
             width: 30,
@@ -570,6 +589,7 @@ export default function Canvas() {
             link.download = `${(notes.find((n) => n.id === activeNoteId)?.title || 'note').replace(/[^a-z0-9_-]/gi, '_')}.png`;
             link.href = canvas.toDataURL('image/png');
             link.click();
+            showToast('PNG exported');
           }}
           title="Share (export PNG)"
           style={{
@@ -597,6 +617,7 @@ export default function Canvas() {
             link.download = `${note.title.replace(/[^a-z0-9_-]/gi, '_')}.json`;
             link.href = URL.createObjectURL(data);
             link.click();
+            showToast('JSON exported');
           }}
           title="More (export JSON)"
           style={{
@@ -617,7 +638,7 @@ export default function Canvas() {
         </button>
         <button
           onClick={() => {
-            alert('AI tools coming soon — chat with your notes, auto-summaries, and smart search.');
+            showToast('AI tools coming soon');
           }}
           title="AI tools"
           style={{
@@ -671,6 +692,91 @@ export default function Canvas() {
           onPointerLeave={endStroke}
         />
       </div>
-    </div>
-  );
-};
+
+      {/* Footer: zoom % · page · strokes · fit button */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: 10,
+          left: 0,
+          right: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          padding: '0 16px',
+          zIndex: 60,
+          background: 'rgba(18, 18, 20, 0.6)',
+          backdropFilter: 'blur(12px) saturate(180%)',
+          WebkitBackdropFilter: 'blur(12px) saturate(180%)',
+          border: '1px solid rgba(255, 255, 255, 0.12)',
+          borderRadius: 10,
+          boxShadow: '0 8px 32px rgba(0,0,0,0.35)',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: 11,
+            color: 'var(--text-muted)',
+            fontFamily: 'var(--font-pixel)',
+            fontWeight: 700,
+          }}
+        >
+          <span>Zoom {Math.round(zoom * 100)}%</span>
+          <span>·</span>
+          <span>Page {activeStrokes().length > 0 ? pageCount : 1}</span>
+          <span>·</span>
+          <span>{activeStrokes().length} strokes</span>
+        </div>
+        <button
+          onClick={() => setZoom(1)}
+          title="Fit page to screen"
+          style={{
+            width: 64,
+            height: 28,
+            borderRadius: 6,
+            background: zoom === 1 ? 'rgba(168, 85, 247, 0.2)' : 'transparent',
+            border: zoom === 1 ? '2px solid var(--border-focus)' : '1px solid rgba(255,255,255,0.25)',
+            color: zoom === 1 ? 'var(--border-focus)' : 'var(--text-muted)',
+            cursor: 'pointer',
+            fontSize: 10,
+            fontFamily: 'var(--font-pixel)',
+            fontWeight: 700,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          Fit page
+        </button>
+      </div>
+
+      {toast && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 50,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            padding: '8px 14px',
+            borderRadius: 8,
+            background: 'rgba(0, 0, 0, 0.8)',
+            color: '#fff',
+            fontSize: 12,
+            fontFamily: 'var(--font-pixel)',
+            fontWeight: 700,
+            border: '1px solid rgba(255,255,255,0.3)',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.4)',
+            zIndex: 100,
+            pointerEvents: 'none',
+            animation: 'bounceIn 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
+          }}
+        >
+          {toast}
+        </div>
+      )}
+     </div>
+   );
+ };

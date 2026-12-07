@@ -40,38 +40,50 @@ export default function Home({
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith('.note')) {
-      alert('Please select a .note file (Notability export).');
-      return;
-    }
-    try {
-      const buffer = await file.arrayBuffer();
-      const { notes: imported } = decodeNoteFile(buffer);
-      if (!imported || imported.length === 0) {
-        alert('No notes found in that .note file.');
+      const file = e.target.files?.[0];
+      if (!file) return;
+      if (!file.name.toLowerCase().endsWith('.note')) {
+        alert('Please select a .note file (Notability export).');
         return;
       }
-      const note = imported[0];
-      const id = addNote({
-        title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
-      });
-      setStrokes(note.strokes ?? []);
-      setActiveNote(id);
-      (async () => {
-        try {
-          await db.createNote({ id, title: note.title, folderId: null });
-          await db.saveNote({ ...note, id });
-        } catch (err) {
-          console.error('[bitpad] failed to persist imported note:', err);
+      try {
+        const buffer = await file.arrayBuffer();
+        const { notes: imported } = decodeNoteFile(buffer);
+        if (!imported || imported.length === 0) {
+          alert('No notes found in that .note file.');
+          return;
         }
-      })();
-    } catch (err) {
-      console.error('[bitpad] import failed:', err);
-      alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
-    }
-  };
+        const note = imported[0];
+        /* Create the note in memory and persist to disk once, then switch to canvas. */
+        const id = addNote({
+          title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
+          folderId: null,
+        });
+        /* Put the imported strokes into memory immediately so the canvas
+         * is warm the moment we switch to it. */
+        setStrokes(note.strokes ?? []);
+        /* Persist to disk — fire-and-forget, strokes already live in memory. */
+        void (async () => {
+          try {
+            await db.saveNote({
+              ...note,
+              id,
+              title: note.title || file.name.replace(/\.note$/, '') || 'Imported Note',
+              folderId: null,
+              updatedAt: Date.now(),
+              createdAt: Date.now(),
+            });
+          } catch (err) {
+            console.error('[bitpad] failed to persist imported note:', err);
+          }
+        })();
+        /* Switch to the canvas view so the user sees the imported note. */
+        if (onNoteSelect) onNoteSelect(id);
+      } catch (err) {
+        console.error('[bitpad] import failed:', err);
+        alert('Import failed: ' + (err instanceof Error ? err.message : String(err)));
+      }
+    };
 
   const now = new Date();
   const dateStr = now.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });

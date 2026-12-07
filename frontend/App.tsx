@@ -128,11 +128,17 @@ export default function App() {
     setView('canvas');
     setActiveNote(id);
     setActiveFolder(local?.folderId ?? null);
-    try {
-      const full = await db.getNote(id);
-      if (full) setStrokes(full.strokes ?? []);
-    } catch (err) {
-      console.error('[bitpad] failed to load note:', err);
+    /* Prefer in-memory strokes (e.g. freshly imported) so we don't
+     * overwrite them with an empty disk read. Otherwise load from disk. */
+    if (local && local.strokes && local.strokes.length > 0) {
+      setStrokes(local.strokes);
+    } else {
+      try {
+        const full = await db.getNote(id);
+        if (full) setStrokes(full.strokes ?? []);
+      } catch (err) {
+        console.error('[bitpad] failed to load note:', err);
+      }
     }
   };
 
