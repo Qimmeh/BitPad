@@ -1,11 +1,10 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { requestEmailSignInCode, supabase, verifyEmailSignInCode } from '@/lib/supabase';
+import { requestEmailSignInLink, supabase } from '@/lib/supabase';
 
 export default function AccountSettingsPanel() {
   const [user, setUser] = useState<User | null>(null);
   const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -17,17 +16,14 @@ export default function AccountSettingsPanel() {
     return () => data.subscription.unsubscribe();
   }, []);
 
-  const sendCode = async () => {
+  const sendLink = async () => {
     setBusy(true); setMessage('');
-    try { await requestEmailSignInCode(email.trim()); setSent(true); setCode(''); setMessage(`Enter the 6-digit sign-in code sent to ${email.trim()}. Keep BitPads open on this device.`); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'Could not send a sign-in code.'); }
-    finally { setBusy(false); }
-  };
-
-  const verifyCode = async () => {
-    setBusy(true); setMessage('');
-    try { await verifyEmailSignInCode(email.trim(), code); setMessage('You’re signed in. Your notes will sync when you’re online.'); }
-    catch (error) { setMessage(error instanceof Error ? error.message : 'That code could not be verified. Check it and try again.'); }
+    try {
+      await requestEmailSignInLink(email.trim());
+      setSent(true);
+      setMessage(`Check ${email.trim()} and open the sign-in link on this iPad to finish signing in to BitPads.`);
+    }
+    catch (error) { setMessage(error instanceof Error ? error.message : 'Could not send a sign-in link.'); }
     finally { setBusy(false); }
   };
 
@@ -48,14 +44,12 @@ export default function AccountSettingsPanel() {
   </div>;
   }
   return <div style={{ display: 'grid', gap: 12 }}>
-    <div style={{ ...card, fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)' }}>Sign in with a one-time email code. Enter it here to keep this iPad app signed in. Your notes remain available locally, even offline.</div>
+    <div style={{ ...card, fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)' }}>We’ll email you a one-time sign-in link. Open it on this iPad to sign in to BitPads. Your notes remain available locally, even offline.</div>
     <label style={{ fontSize: 12, fontWeight: 700 }}>Email<input className="input" style={field} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
-    {!sent ? <button className="btn primary" disabled={busy || !email.trim()} onClick={() => void sendCode()}>{busy ? 'Sending…' : 'Send me a sign-in code'}</button> : <>
-      <label style={{ fontSize: 12, fontWeight: 700 }}>6-digit code<input className="input" style={{ ...field, letterSpacing: '0.18em', fontVariantNumeric: 'tabular-nums' }} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" /></label>
-      <button className="btn primary" disabled={busy || code.length !== 6} onClick={() => void verifyCode()}>{busy ? 'Checking…' : 'Verify code and sign in'}</button>
+    {!sent ? <button className="btn primary" disabled={busy || !email.trim()} onClick={() => void sendLink()}>{busy ? 'Sending…' : 'Email me a sign-in link'}</button> : <>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button className="btn secondary" disabled={busy} onClick={() => void sendCode()}>Send a new code</button>
-        <button className="btn secondary" disabled={busy} onClick={() => { setSent(false); setEmail(''); setCode(''); setMessage(''); }}>Use a different email</button>
+        <button className="btn secondary" disabled={busy} onClick={() => void sendLink()}>Send a new link</button>
+        <button className="btn secondary" disabled={busy} onClick={() => { setSent(false); setEmail(''); setMessage(''); }}>Use a different email</button>
       </div>
     </>}
     {message && <div role="status" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{message}</div>}

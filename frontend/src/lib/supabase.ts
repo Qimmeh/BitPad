@@ -9,15 +9,15 @@ export const supabase = url && key ? createClient(url, key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;
 
-export async function requestEmailSignInCode(email: string) {
+export async function requestEmailSignInLink(email: string) {
   if (!supabase) throw new Error('Account sync is not configured yet.');
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
-  if (error) throw error;
-}
-
-export async function verifyEmailSignInCode(email: string, token: string) {
-  if (!supabase) throw new Error('Account sync is not configured yet.');
-  const { error } = await supabase.auth.verifyOtp({ email, token: token.trim(), type: 'email' });
+  const redirectTo = window.location.protocol === 'http:' || window.location.protocol === 'https:'
+    ? window.location.origin
+    : undefined;
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: { shouldCreateUser: true, ...(redirectTo ? { emailRedirectTo: redirectTo } : {}) },
+  });
   if (error) throw error;
 }
 
