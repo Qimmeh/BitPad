@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import type { Note } from '@/types';
 import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
+import AiMessage from '@/components/AiMessage';
 import { AI_SETTINGS_CHANGED_EVENT, DEFAULT_AI_SETTINGS, readAiSettings, readAiSettingsForUser } from '@/lib/ai-settings';
 import { useAuthUser } from '@/lib/useAuthUser';
 
@@ -41,6 +42,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
     { label: 'Summarize note', prompt: 'Summarize the key ideas in this note.' },
     { label: 'Explain current page', prompt: `Explain page ${currentPage + 1} in clear, simple terms.` },
     { label: 'Make a quiz', prompt: 'Create five quiz questions and answers based on this note.' },
+    { label: 'Make a chart', prompt: 'If the note or current page contains comparable numeric data, make a useful bar chart. Return it as a ```chart fenced block containing JSON with title, labels (string array), and values (number array). If there is no numeric data, explain what data is missing.' },
     ...(user ? settings.quickActions.map((action) => ({ label: action, prompt: action })) : []),
   ];
 
@@ -75,7 +77,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
         body: JSON.stringify({
           model: settings.model.trim(),
           messages: [
-            { role: 'system', content: 'You are BitPads AI, a helpful study assistant. Answer clearly and concisely. The attached image is the current canvas view; describe only what is visible and say when handwriting is unclear.' },
+            { role: 'system', content: 'You are BitPads AI, a helpful study assistant. Answer clearly and concisely using readable Markdown: headings, short paragraphs, numbered or bulleted lists, and fenced code where useful. Write math in simple readable notation or LaTeX delimiters. For charts based on data in the note, emit a ```chart fenced block containing valid JSON with title, labels (string array), and values (number array); never invent data. The attached image is the current canvas view; describe only what is visible and say when handwriting is unclear.' },
             ...nextMessages.slice(-12, -1),
             { role: 'user', content: userContent },
           ],
@@ -119,7 +121,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
         {!configured && <div role="status" style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>AI requires an account, but account sign-in is not configured in this build.</div>}
         {configured && !user && !loading && <div style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}><div style={{ fontWeight: 800, fontSize: 13 }}>Sign in to use AI</div><div style={{ margin: '7px 0 12px', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.5 }}>Your AI key and model are only available while you’re signed in.</div><button className="btn primary" onClick={onOpenAccount}>Go to account</button></div>}
         {!messages.length && user && configured && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
-        {messages.map((message, index) => <div key={index} style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)' }}>{message.content}</div>)}
+        {messages.map((message, index) => <div key={index} className="ai-message" style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)', userSelect: 'text', WebkitUserSelect: 'text' }}>{message.role === 'user' ? message.content : <AiMessage content={message.content} role={message.role} />}</div>)}
         {busy && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Thinking…</div>}
         {error && <div role="alert" style={{ color: 'var(--coral)', fontSize: 11, lineHeight: 1.5 }}>{error}</div>}
       </div>

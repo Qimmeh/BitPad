@@ -214,7 +214,10 @@ export default function Home({
             </button>
           </div>
         </div>
-        <img src="./bitpad-mascot.svg" alt="BitPads AI, a pixel art notebook character with a friendly face" style={{ width: 'clamp(120px, 18vw, 190px)', height: 'auto', margin: '0 5% 0 auto', filter: 'drop-shadow(0 14px 18px rgba(8, 10, 27, 0.34))' }} />
+        <div className="home-mascot-wrap">
+          <div className="home-speech">Ready when you are!</div>
+          <img className="home-mascot" src="./bitpad-mascot.svg" alt="BitPads AI, a pixel art notebook character with a friendly face" />
+        </div>
       </div>
 
       {/* Quick Actions */}

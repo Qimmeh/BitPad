@@ -119,6 +119,7 @@ export default function Sidebar({
             return (
               <button
                 key={item.id}
+                className="sidebar-nav-item"
                 onClick={() => onNav(item.id)}
                 style={{
                   height: 38,
