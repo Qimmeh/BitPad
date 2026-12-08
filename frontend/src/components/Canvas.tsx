@@ -184,6 +184,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoredViewportRef = useRef<{ noteId: string; key: string } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -608,11 +609,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const saveViewport = useCallback((noteId = activeNoteId) => {
     const box = boxRef.current;
     if (!noteId || !box) return;
-    useAppStore.getState().saveNoteViewport(noteId, {
+    const viewport = {
       scrollLeft: box.scrollLeft,
       scrollTop: box.scrollTop,
       zoom: useAppStore.getState().zoom,
-    });
+    };
+    restoredViewportRef.current = { noteId, key: `${viewport.scrollLeft}|${viewport.scrollTop}|${viewport.zoom}` };
+    useAppStore.getState().saveNoteViewport(noteId, viewport);
   }, [activeNoteId]);
 
   const scheduleViewportSave = useCallback(() => {
@@ -628,10 +631,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const saved = activeNote?.viewport;
     const box = boxRef.current;
     if (!noteId || !box) return;
+    const key = saved ? `${saved.scrollLeft}|${saved.scrollTop}|${saved.zoom}` : 'none';
+    if (restoredViewportRef.current?.noteId === noteId && restoredViewportRef.current.key === key) return;
     if (viewportSaveTimerRef.current) {
       clearTimeout(viewportSaveTimerRef.current);
       viewportSaveTimerRef.current = null;
     }
+    restoredViewportRef.current = { noteId, key };
     const frame = requestAnimationFrame(() => {
       box.scrollLeft = saved?.scrollLeft ?? 0;
       box.scrollTop = saved?.scrollTop ?? 0;
@@ -640,7 +646,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       draw();
     });
     return () => cancelAnimationFrame(frame);
-  }, [activeNoteId, activeNote?.viewport, draw, setZoom]);
+  }, [activeNoteId, activeNote?.viewport?.scrollLeft, activeNote?.viewport?.scrollTop, activeNote?.viewport?.zoom, draw, setZoom]);
 
   useEffect(() => () => {
     if (viewportSaveTimerRef.current) clearTimeout(viewportSaveTimerRef.current);

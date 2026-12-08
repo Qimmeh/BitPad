@@ -85,6 +85,24 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
 
+  const discardUntouchedDraft = (id: string | null) => {
+    if (!id || !newNoteDrafts.current.has(id)) return;
+    const initial = newNoteDrafts.current.get(id)!;
+    const note = useAppStore.getState().notes.find((item) => item.id === id);
+    const hasContent = !!note && (
+      note.strokes.length > 0 ||
+      (note.texts?.length ?? 0) > 0 ||
+      (note.images?.length ?? 0) > 0 ||
+      (note.pageBackgrounds?.length ?? 0) > 0 ||
+      !!note.attachment ||
+      (note.pageCount ?? 1) > 1 ||
+      note.title !== initial.title ||
+      note.paperStyle !== initial.paperStyle
+    );
+    if (!hasContent) useAppStore.getState().deleteNote(id);
+    newNoteDrafts.current.delete(id);
+  };
+
   /* ---------- boot: load the local-first store once ---------- */
   useEffect(() => {
     let mounted = true;
@@ -277,10 +295,11 @@ export default function App() {
       const old = prev.notes.find((x) => x.id === prev.activeNoteId);
       if (sig(cur) === sig(old) || !cur) return;
       if (timer) clearTimeout(timer);
+      const noteId = cur.id;
       timer = setTimeout(() => {
-        void db
-          .saveNote(cur)
-          .catch((err) => console.error('[bitpad] autosave failed:', err));
+        const latest = useAppStore.getState().notes.find((note) => note.id === noteId);
+        if (!latest) return;
+        void db.saveNote(latest).catch((err) => console.error('[bitpad] autosave failed:', err));
       }, 500);
     });
     return () => {
@@ -292,12 +311,15 @@ export default function App() {
   /* ---------- navigation ---------- */
   const openNote = async (id: string | null) => {
     if (!id) {
+      if (view === 'canvas') discardUntouchedDraft(activeNoteId);
       setView(previousView);
       setActiveNote(null);
       return;
     }
     if (view !== 'canvas') {
       setPreviousView(view);
+    } else if (id !== activeNoteId) {
+      discardUntouchedDraft(activeNoteId);
     }
     const local = useAppStore.getState().notes.find((n) => n.id === id);
     setView('canvas');
@@ -358,6 +380,7 @@ export default function App() {
   };
 
   const handleNav = (id: 'home' | 'notes' | 'gallery' | 'settings' | 'account') => {
+    if (view === 'canvas') discardUntouchedDraft(activeNoteId);
     if (id === 'home') {
       setActiveNote(null);
       setView('home');
@@ -374,22 +397,7 @@ export default function App() {
 
   const exitCanvas = () => {
     const id = activeNoteId;
-    if (id && newNoteDrafts.current.has(id)) {
-      const initial = newNoteDrafts.current.get(id)!;
-      const note = useAppStore.getState().notes.find((item) => item.id === id);
-      const hasContent = !!note && (
-        note.strokes.length > 0 ||
-        (note.texts?.length ?? 0) > 0 ||
-        (note.images?.length ?? 0) > 0 ||
-        (note.pageBackgrounds?.length ?? 0) > 0 ||
-        !!note.attachment ||
-        (note.pageCount ?? 1) > 1 ||
-        note.title !== initial.title ||
-        note.paperStyle !== initial.paperStyle
-      );
-      if (!hasContent) useAppStore.getState().deleteNote(id);
-      newNoteDrafts.current.delete(id);
-    }
+    discardUntouchedDraft(id);
     setActiveNote(null);
     setView(previousView);
   };
