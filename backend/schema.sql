@@ -64,5 +64,25 @@ create policy "Users manage their own folders" on public.folders
   using ((select auth.uid()) = owner_id)
   with check ((select auth.uid()) = owner_id);
 
+-- One private AI configuration per account. The API key is required on each
+-- device to call the user's OpenRouter account directly from the client.
+create table if not exists public.user_ai_settings (
+  owner_id uuid primary key references auth.users(id) on delete cascade,
+  api_key text not null default '',
+  model text not null default 'nvidia/nemotron-3-nano-30b-a3b:free',
+  quick_actions jsonb not null default '[]'::jsonb check (jsonb_typeof(quick_actions) = 'array'),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_ai_settings enable row level security;
+revoke all on public.user_ai_settings from anon, public;
+grant select, insert, update, delete on public.user_ai_settings to authenticated;
+
+drop policy if exists "Users manage their own AI settings" on public.user_ai_settings;
+create policy "Users manage their own AI settings" on public.user_ai_settings
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists folders_owner_updated_idx on public.folders(owner_id, updated_at desc);

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Note } from '@/types';
 import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
-import { readAiSettings } from '@/lib/ai-settings';
+import { AI_SETTINGS_CHANGED_EVENT, DEFAULT_AI_SETTINGS, readAiSettings, readAiSettingsForUser } from '@/lib/ai-settings';
 import { useAuthUser } from '@/lib/useAuthUser';
 
 type Message = { role: 'user' | 'assistant'; content: string };
@@ -22,6 +22,21 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(readAiSettings);
   const { user, loading, configured } = useAuthUser();
+
+  useEffect(() => {
+    if (!user) {
+      setSettings(DEFAULT_AI_SETTINGS);
+      return;
+    }
+    const ownerId = user.id;
+    setSettings(readAiSettingsForUser(ownerId));
+    const handleSettingsChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ settings: typeof settings; ownerId?: string }>).detail;
+      if (detail?.ownerId === ownerId) setSettings(detail.settings);
+    };
+    window.addEventListener(AI_SETTINGS_CHANGED_EVENT, handleSettingsChanged);
+    return () => window.removeEventListener(AI_SETTINGS_CHANGED_EVENT, handleSettingsChanged);
+  }, [user?.id]);
   const actions = [
     { label: 'Summarize note', prompt: 'Summarize the key ideas in this note.' },
     { label: 'Explain current page', prompt: `Explain page ${currentPage + 1} in clear, simple terms.` },

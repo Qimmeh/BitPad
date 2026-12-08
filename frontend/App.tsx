@@ -13,6 +13,7 @@ import SettingsPage, { AccountPage } from '@/components/SettingsPage';
 import type { Folder, Note, PaperStyle } from '@/types';
 import { supabase, syncWorkspace } from '@/lib/supabase';
 import { getAppZoomMultiplier } from '@/lib/appZoom';
+import { AI_SETTINGS_CHANGED_EVENT, saveAiSettingsToCloud, setAiSettingsSyncStatus, syncAiSettingsFromCloud, type AiSettings } from '@/lib/ai-settings';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery' | 'settings' | 'account';
 
@@ -155,18 +156,30 @@ export default function App() {
     let disposed = false;
     let currentOwnerId: string | null = null;
     let storeTimer: ReturnType<typeof setTimeout> | null = null;
+    let aiSettingsTimer: ReturnType<typeof setTimeout> | null = null;
+    let aiSettingsSaveInFlight = false;
+    let aiSettingsOwnerId: string | null = null;
     const sync = async (ownerId: string) => {
       if (disposed || cloudSyncing.current || !navigator.onLine) return;
-      const ownerKey = 'bitpads-cloud-owner-v1';
-      const previousOwner = localStorage.getItem(ownerKey);
-      // A device workspace is linked to its first account to avoid uploading another person's notes.
-      if (previousOwner && previousOwner !== ownerId) {
-        console.warn('[bitpad] Local workspace is linked to a different account; cloud sync skipped.');
-        return;
-      }
-      localStorage.setItem(ownerKey, ownerId);
       cloudSyncing.current = true;
       try {
+        if (aiSettingsOwnerId !== ownerId) {
+          try {
+            await syncAiSettingsFromCloud(ownerId);
+            aiSettingsOwnerId = ownerId;
+          } catch (error) {
+            console.warn('[bitpad] AI settings sync deferred:', error);
+          }
+        }
+
+        const ownerKey = 'bitpads-cloud-owner-v1';
+        const previousOwner = localStorage.getItem(ownerKey);
+        // A device workspace is linked to its first account to avoid uploading another person's notes.
+        if (previousOwner && previousOwner !== ownerId) {
+          console.warn('[bitpad] Local workspace is linked to a different account; cloud sync skipped.');
+          return;
+        }
+        localStorage.setItem(ownerKey, ownerId);
         const [noteRows, folderRows] = await Promise.all([db.listNotes(), db.listFolders()]);
         const localNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
         const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
@@ -186,12 +199,43 @@ export default function App() {
         cloudSyncing.current = false;
       }
     };
-    const schedule = (id: string) => { currentOwnerId = id; void sync(id); };
+    const schedule = (id: string) => {
+      if (currentOwnerId !== id) aiSettingsOwnerId = null;
+      currentOwnerId = id;
+      void sync(id);
+    };
     void supabase.auth.getUser().then(({ data }) => { if (data.user) schedule(data.user.id); });
     const { data: auth } = supabase.auth.onAuthStateChange((_event, session) => {
-      currentOwnerId = session?.user.id ?? null;
+      const nextOwnerId = session?.user.id ?? null;
+      if (currentOwnerId !== nextOwnerId) aiSettingsOwnerId = null;
+      currentOwnerId = nextOwnerId;
       if (currentOwnerId) void sync(currentOwnerId);
     });
+    const handleAiSettingsChange = (event: Event) => {
+      const detail = (event as CustomEvent<{ settings: AiSettings; ownerId?: string; source: 'local' | 'cloud' }>).detail;
+      if (!detail || detail.source !== 'local' || !detail.ownerId) return;
+      if (currentOwnerId && currentOwnerId !== detail.ownerId) return;
+      if (aiSettingsTimer) clearTimeout(aiSettingsTimer);
+      setAiSettingsSyncStatus(detail.ownerId, 'saving');
+      aiSettingsTimer = setTimeout(() => {
+        aiSettingsTimer = null;
+        void (async () => {
+          const { data } = await supabase!.auth.getUser();
+          if (data.user?.id !== detail.ownerId) return;
+          aiSettingsSaveInFlight = true;
+          try {
+            await saveAiSettingsToCloud(detail.ownerId!, detail.settings);
+            setAiSettingsSyncStatus(detail.ownerId!, 'saved');
+          } catch (error) {
+            console.warn('[bitpad] AI settings could not be synced:', error);
+            setAiSettingsSyncStatus(detail.ownerId!, 'error');
+          } finally {
+            aiSettingsSaveInFlight = false;
+          }
+        })();
+      }, 700);
+    };
+    window.addEventListener(AI_SETTINGS_CHANGED_EVENT, handleAiSettingsChange);
     const unsubscribeStore = useAppStore.subscribe((state, previous) => {
       if (!currentOwnerId || cloudSyncing.current) return;
       const signature = (s: typeof state) => [
@@ -204,15 +248,20 @@ export default function App() {
     });
     const refresh = async () => {
       const { data } = await supabase!.auth.getUser();
-      if (data.user) schedule(data.user.id);
+      if (data.user) {
+        if (!aiSettingsTimer && !aiSettingsSaveInFlight) aiSettingsOwnerId = null;
+        schedule(data.user.id);
+      }
     };
     window.addEventListener('online', refresh);
     window.addEventListener('focus', refresh);
     return () => {
       disposed = true;
       if (storeTimer) clearTimeout(storeTimer);
+      if (aiSettingsTimer) clearTimeout(aiSettingsTimer);
       unsubscribeStore();
       auth.subscription.unsubscribe();
+      window.removeEventListener(AI_SETTINGS_CHANGED_EVENT, handleAiSettingsChange);
       window.removeEventListener('online', refresh);
       window.removeEventListener('focus', refresh);
     };
