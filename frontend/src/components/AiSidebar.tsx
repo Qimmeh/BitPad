@@ -5,9 +5,24 @@ import Icon from '@/components/Icon';
 import AiSettingsPanel from '@/components/AiSettingsPanel';
 import AiMessage from '@/components/AiMessage';
 import { AI_SETTINGS_CHANGED_EVENT, DEFAULT_AI_SETTINGS, readAiSettings, readAiSettingsForUser } from '@/lib/ai-settings';
+import { loadAiChatHistory, saveAiChatHistory, type AiChatMessage } from '@/lib/supabase';
 import { useAuthUser } from '@/lib/useAuthUser';
 
-type Message = { role: 'user' | 'assistant'; content: string };
+type Message = AiChatMessage;
+
+function readChatHistory(key: string): Message[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) || '[]');
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((item): item is Message =>
+      item && typeof item === 'object' &&
+      ((item as Message).role === 'user' || (item as Message).role === 'assistant') &&
+      typeof (item as Message).content === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
 
 export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose, onOpenAccount }: {
   note: Note;
@@ -16,13 +31,64 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
   onClose: () => void;
   onOpenAccount: () => void;
 }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const { user, loading, configured } = useAuthUser();
+  const chatKey = `bitpads-ai-chat-v1:${user?.id ?? 'signed-out'}:${note.id}`;
+  const [messages, setMessages] = useState<Message[]>(() => readChatHistory(chatKey));
+  const [historyLoadedFor, setHistoryLoadedFor] = useState('');
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [showSettings, setShowSettings] = useState(false);
   const [settings, setSettings] = useState(readAiSettings);
-  const { user, loading, configured } = useAuthUser();
+  const chatHistoryLoading = Boolean(user) && historyLoadedFor !== chatKey;
+
+  useEffect(() => {
+    let cancelled = false;
+    const localHistory = readChatHistory(chatKey);
+    setMessages(localHistory);
+    setHistoryLoadedFor('');
+    if (!user) {
+      setHistoryLoadedFor(chatKey);
+      return () => { cancelled = true; };
+    }
+
+    void (async () => {
+      try {
+        const cloudHistory = await loadAiChatHistory(user.id, note.id);
+        if (cancelled) return;
+        const history = cloudHistory ?? localHistory;
+        setMessages(history);
+        setHistoryLoadedFor(chatKey);
+        if (cloudHistory === null && localHistory.length) {
+          await saveAiChatHistory(user.id, note.id, localHistory);
+        }
+      } catch (cause) {
+        if (cancelled) return;
+        console.warn('[bitpad] Could not sync AI chat history:', cause);
+        setHistoryLoadedFor(chatKey);
+      }
+    })();
+
+    return () => { cancelled = true; };
+  }, [chatKey, note.id, user?.id]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(chatKey, JSON.stringify(messages));
+    } catch (cause) {
+      console.warn('[bitpad] Could not save AI chat history:', cause);
+    }
+  }, [chatKey, messages]);
+
+  useEffect(() => {
+    if (!user || historyLoadedFor !== chatKey) return;
+    const timer = window.setTimeout(() => {
+      void saveAiChatHistory(user.id, note.id, messages).catch((cause) => {
+        console.warn('[bitpad] Could not sync AI chat history:', cause);
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [chatKey, historyLoadedFor, messages, note.id, user?.id]);
 
   useEffect(() => {
     if (!user) {
@@ -59,6 +125,9 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
     }
     const nextMessages = [...messages, { role: 'user' as const, content: question }];
     setMessages(nextMessages);
+    void saveAiChatHistory(user.id, note.id, nextMessages).catch((cause) => {
+      console.warn('[bitpad] Could not sync AI chat history:', cause);
+    });
     setPrompt('');
     setError('');
     setBusy(true);
@@ -87,7 +156,11 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
       if (!response.ok) throw new Error(data?.error?.message || `OpenRouter returned ${response.status}`);
       const answer = data?.choices?.[0]?.message?.content;
       if (typeof answer !== 'string' || !answer.trim()) throw new Error('The model returned an empty response.');
-      setMessages((current) => [...current, { role: 'assistant', content: answer.trim() }]);
+      const completedMessages = [...nextMessages, { role: 'assistant' as const, content: answer.trim() }];
+      setMessages(completedMessages);
+      void saveAiChatHistory(user.id, note.id, completedMessages).catch((cause) => {
+        console.warn('[bitpad] Could not sync AI chat history:', cause);
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'AI request failed.');
     } finally {
@@ -114,12 +187,13 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
 
       <div style={{ padding: 12, borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
         <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.6 }}>Quick actions</div>
-        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy || loading || !user} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
+        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy || loading || chatHistoryLoading || !user} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
         {!configured && <div role="status" style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>AI requires an account, but account sign-in is not configured in this build.</div>}
         {configured && !user && !loading && <div style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}><div style={{ fontWeight: 800, fontSize: 13 }}>Sign in to use AI</div><div style={{ margin: '7px 0 12px', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.5 }}>Your AI key and model are only available while you’re signed in.</div><button className="btn primary" onClick={onOpenAccount}>Go to account</button></div>}
+        {chatHistoryLoading && <div role="status" style={{ margin: 'auto 0', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center' }}>Loading chat history…</div>}
         {!messages.length && user && configured && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
         {messages.map((message, index) => <div key={index} className="ai-message" style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)', userSelect: 'text', WebkitUserSelect: 'text' }}>{message.role === 'user' ? message.content : <AiMessage content={message.content} role={message.role} />}</div>)}
         {busy && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Thinking…</div>}
@@ -127,8 +201,8 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
       </div>
 
       <form onSubmit={submit} style={{ padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={!user || loading || !configured} placeholder={!configured ? 'AI account unavailable' : !user ? 'Sign in to use AI' : 'Ask about this note…'} style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
-        <button className="btn primary" type="submit" disabled={busy || !prompt.trim() || !user || loading || !configured} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
+        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={!user || loading || chatHistoryLoading || !configured} placeholder={!configured ? 'AI account unavailable' : !user ? 'Sign in to use AI' : chatHistoryLoading ? 'Loading chat history…' : 'Ask about this note…'} style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
+        <button className="btn primary" type="submit" disabled={busy || !prompt.trim() || !user || loading || chatHistoryLoading || !configured} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
       </form>
 
       {showSettings && <div onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }} style={{ position: 'fixed', inset: 0, zIndex: 180, background: 'rgba(8,12,22,.72)', display: 'grid', placeItems: 'center', padding: 20 }}>

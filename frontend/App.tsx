@@ -444,10 +444,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="app-shell">
-        <TitleBar
-          appZoom={appZoom}
-          onAppZoomChange={setZoom}
-        />
+        {!isCanvas && <TitleBar appZoom={appZoom} onAppZoomChange={setZoom} />}
         <div className="app-body">
           {!isCanvas && (
             <Sidebar

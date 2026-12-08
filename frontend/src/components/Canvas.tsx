@@ -1,5 +1,5 @@
 /* frontend/src/components/Canvas.tsx — Codédex-styled multi-page infinite-scroll drawing canvas. */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import type { NoteImage, PaperStyle, ShapeKind, Stroke } from '@/types';
 import { A4 } from '@/types';
@@ -127,6 +127,9 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const sizeRef = useRef({ w: 800, h: 600 });
   const renderScaleRef = useRef(window.devicePixelRatio || 1);
   const scrollRef = useRef({ left: 0, top: 0 });
+  const isPinchingRef = useRef(false);
+  const pinchAnchorRef = useRef<{ x: number; y: number; worldX: number; worldY: number } | null>(null);
+  const firstTouchStrokeIdRef = useRef<string | null>(null);
 
   const tool = useAppStore((s) => s.tool);
   const shapeKind = useAppStore((s) => s.shapeKind);
@@ -181,6 +184,9 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
   const [showAiSidebar, setShowAiSidebar] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
+  const currentPageRef = useRef(0);
+  const [pageNotice, setPageNotice] = useState<number | null>(null);
+  const pageNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -190,6 +196,19 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     setToast(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 1800);
+  }, []);
+
+  const showPageNotice = useCallback((page: number) => {
+    setPageNotice(page);
+    if (pageNoticeTimerRef.current) clearTimeout(pageNoticeTimerRef.current);
+    pageNoticeTimerRef.current = setTimeout(() => {
+      setPageNotice(null);
+      pageNoticeTimerRef.current = null;
+    }, 1500);
+  }, []);
+
+  useEffect(() => () => {
+    if (pageNoticeTimerRef.current) clearTimeout(pageNoticeTimerRef.current);
   }, []);
 
   const changeZoom = useCallback((delta: number) => {
@@ -259,6 +278,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const offsetY = PADDING + 190 - scrollRef.current.top;
     return { scale, offsetX, offsetY, spacerW, spacerH };
   }, [zoom, pageCount]);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
 
   const pageForY = useCallback(
     (worldY: number): number => {
@@ -665,9 +686,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     const { scale } = layout();
     const centerWorldY = (box.scrollTop + box.clientHeight * 0.35 - PADDING - 190) / scale;
     const p = pageForY(centerWorldY);
-    setCurrentPage(p);
+    if (p !== currentPageRef.current) {
+      currentPageRef.current = p;
+      setCurrentPage(p);
+      showPageNotice(p);
+    }
     draw();
-  }, [draw, layout, pageForY, scheduleViewportSave]);
+  }, [draw, layout, pageForY, scheduleViewportSave, showPageNotice]);
 
   const jumpToPage = useCallback(
     (pageIdx: number) => {
@@ -676,9 +701,12 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       const { scale } = layout();
       const targetTop = Math.max(0, pageIdx * PITCH * scale);
       box.scrollTo({ top: targetTop, behavior: 'smooth' });
+      const changedPage = pageIdx !== currentPageRef.current;
+      currentPageRef.current = pageIdx;
       setCurrentPage(pageIdx);
+      if (changedPage) showPageNotice(pageIdx);
     },
-    [layout]
+    [layout, showPageNotice]
   );
 
   /* ---------- pinch-to-zoom ---------- */
@@ -690,12 +718,40 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     let frame = 0;
 
     const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        firstTouchStrokeIdRef.current = activeStrokeRef.current?.id ?? null;
+      }
       if (e.touches.length === 2) {
         isPinching = true;
+        isPinchingRef.current = true;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
         initialDistance = Math.hypot(dx, dy);
         initialZoom = useAppStore.getState().zoom;
+        const box = boxRef.current;
+        if (box) {
+          const rect = box.getBoundingClientRect();
+          const x = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+          const y = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+          scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+          const currentLayout = layoutRef.current();
+          pinchAnchorRef.current = {
+            x,
+            y,
+            worldX: (x - (currentLayout.spacerW - PAGE_W * currentLayout.scale) / 2 + box.scrollLeft) / currentLayout.scale,
+            worldY: (y - PADDING - 190 + box.scrollTop) / currentLayout.scale,
+          };
+        }
+        // A second finger turns any first-finger pan or stroke into a pinch.
+        const activeStrokeId = activeStrokeRef.current?.id;
+        const startedStrokeId = firstTouchStrokeIdRef.current;
+        if (startedStrokeId) useAppStore.getState().removeStroke(startedStrokeId);
+        if (activeStrokeId && activeStrokeId !== startedStrokeId) useAppStore.getState().removeStroke(activeStrokeId);
+        activeStrokeRef.current = null;
+        drawingRef.current = false;
+        panRef.current = null;
+        imageDragRef.current = null;
+        shapeStartRef.current = null;
         e.preventDefault();
       }
     };
@@ -705,6 +761,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
       const currentDistance = Math.hypot(dx, dy);
+      const box = boxRef.current;
+      const anchor = pinchAnchorRef.current;
+      if (box && anchor) {
+        const rect = box.getBoundingClientRect();
+        anchor.x = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+        anchor.y = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+      }
       if (initialDistance > 0) {
         pendingZoom = Math.max(0.25, Math.min(4, initialZoom * (currentDistance / initialDistance)));
         if (!frame) {
@@ -718,7 +781,14 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) isPinching = false;
+      if (e.touches.length < 2) {
+        isPinching = false;
+        isPinchingRef.current = false;
+        pinchAnchorRef.current = null;
+        firstTouchStrokeIdRef.current = null;
+        drawingRef.current = false;
+        panRef.current = null;
+      }
     };
 
     const canvas = canvasRef.current;
@@ -735,6 +805,18 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
       canvas.removeEventListener('touchcancel', onTouchEnd);
     };
   }, [setZoom]);
+
+  useLayoutEffect(() => {
+    const anchor = pinchAnchorRef.current;
+    const box = boxRef.current;
+    if (!anchor || !box) return;
+    scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+    const nextLayout = layout();
+    const pageOffsetX = (nextLayout.spacerW - PAGE_W * nextLayout.scale) / 2;
+    box.scrollLeft = Math.max(0, pageOffsetX + anchor.worldX * nextLayout.scale - anchor.x);
+    box.scrollTop = Math.max(0, PADDING + 190 + anchor.worldY * nextLayout.scale - anchor.y);
+    scrollRef.current = { left: box.scrollLeft, top: box.scrollTop };
+  }, [zoom, layout]);
 
   /* ---------- keyboard shortcuts (Undo / Redo / Delete selection) ---------- */
   const handleUndoClick = useCallback(() => {
@@ -1778,6 +1860,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               className="no-drag"
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse') return;
+                if (event.pointerType === 'touch' && isPinchingRef.current) return;
                 if (!event.isPrimary) return;
                 if (penMode && event.pointerType === 'touch') {
                   const point = toPage(event.clientX, event.clientY);
@@ -1798,14 +1881,15 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
                 event.preventDefault();
                 startStroke(event);
               }}
-              onPointerMove={(event) => { if (event.pointerType !== 'mouse') moveStroke(event); }}
-              onPointerUp={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
-              onPointerCancel={(event) => { if (event.pointerType !== 'mouse') endStroke(); }}
+              onPointerMove={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') moveStroke(event); }}
+              onPointerUp={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
+              onPointerCancel={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 void pasteImageFromClipboard();
               }}
               onMouseDown={(event) => {
+                if (isPinchingRef.current) return;
                 event.preventDefault();
                 if (penMode) {
                   const point = toPage(event.clientX, event.clientY);
@@ -1844,70 +1928,29 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
           </div>
         </div>
 
-        {/* Bottom status & zoom pill */}
-        <div
-          className="glass-panel no-drag"
-          style={{
-            position: 'absolute',
-            bottom: 12,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 60,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            padding: '5px 12px',
-            borderRadius: 12,
-            fontSize: 12,
-            color: 'var(--text-muted)',
-          }}
-        >
-          <button
-            onClick={() => changeZoom(-0.125)}
-            className="icon-btn"
-            style={{ width: 26, height: 26 }}
-            title="Zoom out"
-          >
-            <Icon name="minus" size={13} />
-          </button>
-          <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--text)', minWidth: 44, textAlign: 'center' }}>
-            {Math.round((zoom / 1.25) * 100)}%
-          </span>
-          <button
-            onClick={() => changeZoom(0.125)}
-            className="icon-btn"
-            style={{ width: 26, height: 26 }}
-            title="Zoom in"
-          >
-            <Icon name="plus" size={13} />
-          </button>
-          <button
-            onClick={() => changeZoom(1.25 - zoom)}
+        {pageNotice !== null && (
+          <div
+            role="status"
+            className="glass-panel"
             style={{
-              padding: '3px 8px',
-              borderRadius: 7,
+              position: 'absolute',
+              bottom: 16,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 60,
+              padding: '5px 10px',
+              borderRadius: 9,
+              color: 'var(--text)',
+              fontFamily: 'var(--font-mono)',
               fontSize: 11,
               fontWeight: 700,
-              fontFamily: 'var(--font-pixel)',
-              background: zoom === 1.25 ? 'rgba(168, 85, 247, 0.22)' : 'var(--surface)',
-              border: zoom === 1.25 ? '1px solid var(--accent)' : '1px solid var(--border)',
-              color: zoom === 1.25 ? '#e9d5ff' : 'var(--text-muted)',
+              pointerEvents: 'none',
+              boxShadow: '0 8px 24px rgba(0, 0, 0, .4)',
             }}
-            title="Fit page"
           >
-            FIT
-          </button>
-
-          <div style={{ width: 1, height: 16, background: 'var(--border)' }} />
-
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-            Page {currentPage + 1}/{pageCount}
-          </span>
-          <span>·</span>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-            {noteStrokes.length} strokes
-          </span>
-        </div>
+            Page {pageNotice + 1}/{pageCount}
+          </div>
+        )}
 
         {/* Toast feedback */}
         {toast && (

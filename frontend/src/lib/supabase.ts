@@ -2,12 +2,45 @@
 import { createClient } from '@supabase/supabase-js';
 import type { Folder, Note } from '@/types';
 
+export type AiChatMessage = { role: 'user' | 'assistant'; content: string };
+
 const url = import.meta.env.VITE_SUPABASE_URL ?? '';
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
 
 export const supabase = url && key ? createClient(url, key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;
+
+export async function loadAiChatHistory(ownerId: string, noteId: string): Promise<AiChatMessage[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from('ai_chat_histories')
+    .select('messages')
+    .eq('owner_id', ownerId)
+    .eq('note_id', noteId)
+    .maybeSingle();
+  if (error) throw error;
+  return Array.isArray(data?.messages) ? data.messages as AiChatMessage[] : null;
+}
+
+const aiChatSaveQueues = new Map<string, Promise<void>>();
+
+export function saveAiChatHistory(ownerId: string, noteId: string, messages: AiChatMessage[]): Promise<void> {
+  if (!supabase) return Promise.resolve();
+  const queueKey = `${ownerId}:${noteId}`;
+  const previous = aiChatSaveQueues.get(queueKey) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(async () => {
+    const { error } = await supabase!.from('ai_chat_histories').upsert({
+      owner_id: ownerId,
+      note_id: noteId,
+      messages,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'owner_id,note_id' });
+    if (error) throw error;
+  });
+  aiChatSaveQueues.set(queueKey, next);
+  return next;
+}
 
 export async function requestEmailSignInLink(email: string) {
   if (!supabase) throw new Error('Account sync is not configured yet.');

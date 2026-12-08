@@ -84,5 +84,24 @@ create policy "Users manage their own AI settings" on public.user_ai_settings
   using ((select auth.uid()) = owner_id)
   with check ((select auth.uid()) = owner_id);
 
+-- Keep each authenticated user's AI conversation with the matching note.
+create table if not exists public.ai_chat_histories (
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  note_id text not null,
+  messages jsonb not null default '[]'::jsonb check (jsonb_typeof(messages) = 'array'),
+  updated_at timestamptz not null default now(),
+  primary key (owner_id, note_id)
+);
+
+alter table public.ai_chat_histories enable row level security;
+revoke all on public.ai_chat_histories from anon, public;
+grant select, insert, update, delete on public.ai_chat_histories to authenticated;
+
+drop policy if exists "Users manage their own AI chat histories" on public.ai_chat_histories;
+create policy "Users manage their own AI chat histories" on public.ai_chat_histories
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists folders_owner_updated_idx on public.folders(owner_id, updated_at desc);

@@ -1,5 +1,6 @@
 /* frontend/src/components/FloatingToolkit.tsx — Dockable Codédex-styled drawing toolkit. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { useAppStore } from '@/store/useAppStore';
 import Icon from '@/components/Icon';
 import type { IconName } from '@/components/Icon';
@@ -62,6 +63,8 @@ export default function FloatingToolkit() {
   const [pos, setPos] = useState({ x: 0, y: 8 });
   const [isDragging, setIsDragging] = useState(false);
   const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
+  const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [showSizeSlider, setShowSizeSlider] = useState(false);
   const [editingPresetIndex, setEditingPresetIndex] = useState<number | null>(null);
@@ -96,17 +99,25 @@ export default function FloatingToolkit() {
   const dockRef = useRef<HTMLDivElement>(null);
   const dragStateRef = useRef<{
     active: boolean;
+    timer: ReturnType<typeof setTimeout> | null;
     startX: number;
     startY: number;
     origLeft: number;
     origTop: number;
+    currentLeft: number;
+    currentTop: number;
+    pointerId: number;
     dock: Dock;
   }>({
     active: false,
+    timer: null,
     startX: 0,
     startY: 0,
     origLeft: 0,
     origTop: 0,
+    currentLeft: 0,
+    currentTop: 0,
+    pointerId: -1,
     dock: 'top',
   });
 
@@ -169,10 +180,10 @@ export default function FloatingToolkit() {
   const computeSlots = useCallback((): { dock: Dock; x: number; y: number; w: number; h: number }[] => {
     const { W, H } = containerSize();
     return [
-      { dock: 'top', x: Math.max(12, (W - 640) / 2), y: 8, w: 640, h: 82 },
-      { dock: 'bottom', x: Math.max(12, (W - 640) / 2), y: Math.max(58, H - 138), w: 640, h: 82 },
-      { dock: 'left', x: 12, y: Math.max(58, (H - 320) / 2), w: 72, h: 320 },
-      { dock: 'right', x: Math.max(12, W - 84), y: Math.max(58, (H - 320) / 2), w: 72, h: 320 },
+      { dock: 'top', x: Math.max(12, (W - 420) / 2), y: 8, w: 420, h: 58 },
+      { dock: 'bottom', x: Math.max(12, (W - 420) / 2), y: Math.max(58, H - 112), w: 420, h: 58 },
+      { dock: 'left', x: 12, y: Math.max(58, (H - 360) / 2), w: 82, h: 360 },
+      { dock: 'right', x: Math.max(12, W - 94), y: Math.max(58, (H - 360) / 2), w: 82, h: 360 },
     ];
   }, []);
 
@@ -191,43 +202,77 @@ export default function FloatingToolkit() {
     []
   );
 
-  const onGripDown = (e: React.MouseEvent | React.TouchEvent) => {
-    e.stopPropagation();
-    const client = 'touches' in e ? e.touches[0] : e;
+  const onGripDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    suppressClickRef.current = false;
+    if (dragStateRef.current.timer) clearTimeout(dragStateRef.current.timer);
     dragStateRef.current = {
-      active: true,
-      startX: client.clientX,
-      startY: client.clientY,
+      active: false,
+      timer: null,
+      startX: e.clientX,
+      startY: e.clientY,
       origLeft: pos.x,
       origTop: pos.y,
+      currentLeft: pos.x,
+      currentTop: pos.y,
+      pointerId: e.pointerId,
       dock,
     };
-    setIsDragging(true);
+    dragStateRef.current.timer = setTimeout(() => {
+      dockRef.current?.setPointerCapture(dragStateRef.current.pointerId);
+      dragStateRef.current.active = true;
+      setIsDragging(true);
+    }, 600);
+  };
+
+  const onGripUp = () => {
+    if (dragStateRef.current.timer) clearTimeout(dragStateRef.current.timer);
+    dragStateRef.current.timer = null;
+    if (dragStateRef.current.active) {
+      suppressClickRef.current = true;
+      suppressClickTimerRef.current = setTimeout(() => {
+        suppressClickRef.current = false;
+        suppressClickTimerRef.current = null;
+      }, 400);
+    }
+  };
+
+  const onToolkitClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!suppressClickRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressClickRef.current = false;
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    suppressClickTimerRef.current = null;
   };
 
   useEffect(() => {
     if (!isDragging) return;
 
-    const onMove = (e: MouseEvent | TouchEvent) => {
+    const onMove = (e: PointerEvent) => {
       if (!dragStateRef.current.active || !dockRef.current) return;
-      const client = 'touches' in e ? e.touches[0] : e;
-      const dx = client.clientX - dragStateRef.current.startX;
-      const dy = client.clientY - dragStateRef.current.startY;
+      const dx = e.clientX - dragStateRef.current.startX;
+      const dy = e.clientY - dragStateRef.current.startY;
       const nextX = dragStateRef.current.origLeft + dx;
       const nextY = dragStateRef.current.origTop + dy;
+      dragStateRef.current.currentLeft = nextX;
+      dragStateRef.current.currentTop = nextY;
       setPos({ x: nextX, y: nextY });
       const slot = nearestDock(nextX, nextY, dockRef.current.offsetWidth, dockRef.current.offsetHeight);
       setHoverSlot(slot);
     };
 
     const onUp = () => {
+      if (dragStateRef.current.timer) clearTimeout(dragStateRef.current.timer);
+      dragStateRef.current.timer = null;
       if (!dragStateRef.current.active) return;
       dragStateRef.current.active = false;
       setIsDragging(false);
       if (dockRef.current) {
         const slot = nearestDock(
-          pos.x,
-          pos.y,
+          dragStateRef.current.currentLeft,
+          dragStateRef.current.currentTop,
           dockRef.current.offsetWidth,
           dockRef.current.offsetHeight
         );
@@ -238,17 +283,34 @@ export default function FloatingToolkit() {
       setHoverSlot(null);
     };
 
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('touchmove', onMove, { passive: false });
-    window.addEventListener('mouseup', onUp);
-    window.addEventListener('touchend', onUp);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
     return () => {
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('touchmove', onMove);
-      window.removeEventListener('mouseup', onUp);
-      window.removeEventListener('touchend', onUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
-  }, [isDragging, pos.x, pos.y, nearestDock, computeDockPos]);
+  }, [isDragging, nearestDock, computeDockPos]);
+
+  useEffect(() => () => {
+    if (dragStateRef.current.timer) clearTimeout(dragStateRef.current.timer);
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    const cancelPendingPress = () => {
+      if (dragStateRef.current.active || !dragStateRef.current.timer) return;
+      clearTimeout(dragStateRef.current.timer);
+      dragStateRef.current.timer = null;
+    };
+    window.addEventListener('pointerup', cancelPendingPress);
+    window.addEventListener('pointercancel', cancelPendingPress);
+    return () => {
+      window.removeEventListener('pointerup', cancelPendingPress);
+      window.removeEventListener('pointercancel', cancelPendingPress);
+    };
+  }, []);
 
   const isHorizontal = dock === 'top' || dock === 'bottom';
 
@@ -290,52 +352,44 @@ export default function FloatingToolkit() {
         ref={dockRef}
         className="glass-panel no-drag"
         onMouseDown={(e) => e.stopPropagation()}
+        onPointerDownCapture={onGripDown}
+        onPointerUpCapture={onGripUp}
+        onPointerCancelCapture={onGripUp}
+        onClickCapture={onToolkitClickCapture}
+        title="Hold anywhere for 0.6 seconds, then drag to move the toolkit"
         style={{
           position: 'absolute',
           left: pos.x,
           top: pos.y,
           zIndex: 62,
-          display: 'flex',
+          display: isHorizontal ? 'flex' : 'grid',
           flexDirection: isHorizontal ? 'row' : 'column',
-          flexWrap: isHorizontal ? 'wrap' : 'nowrap',
+          flexWrap: 'nowrap',
+          gridTemplateColumns: isHorizontal ? undefined : '22px 32px',
+          gridTemplateRows: isHorizontal ? undefined : 'auto auto',
           alignItems: 'center',
-          justifyContent: isHorizontal ? 'center' : 'flex-start',
-          gap: isHorizontal ? '4px 10px' : 8,
-          padding: isHorizontal ? '6px 10px' : '10px 6px',
-          borderRadius: 14,
+          justifyContent: 'center',
+          gap: isHorizontal ? 6 : '3px 2px',
+          padding: isHorizontal ? '5px 8px' : '7px 6px',
+          borderRadius: 12,
           transition: isDragging ? 'none' : 'left 0.2s ease, top 0.2s ease',
-          width: isHorizontal ? 'min(640px, calc(100% - 24px))' : undefined,
+          width: isHorizontal ? 'max-content' : undefined,
           maxWidth: 'calc(100% - 24px)',
+          touchAction: 'none',
+          cursor: isDragging ? 'grabbing' : 'grab',
         }}
       >
-        {/* Drag handle */}
-        <div
-          onMouseDown={onGripDown}
-          onTouchStart={onGripDown}
-          title="Drag to dock to any edge"
-          style={{
-            position: isHorizontal ? 'absolute' : 'static',
-            top: isHorizontal ? 4 : undefined,
-            left: isHorizontal ? 8 : undefined,
-            width: isHorizontal ? 5 : 24,
-            height: isHorizontal ? 14 : 8,
-            borderRadius: 99,
-            background: 'rgba(148, 163, 184, 0.35)',
-            cursor: isDragging ? 'grabbing' : 'grab',
-            flexShrink: 0,
-          }}
-        />
-
         {/* Tool buttons */}
         <div
           style={{
             display: 'flex',
-            flexDirection: 'row',
+            flexDirection: isHorizontal ? 'row' : 'column',
             alignItems: 'center',
-            gap: 4,
-            flex: isHorizontal ? '1 1 100%' : undefined,
+            gap: isHorizontal ? 4 : 1,
             justifyContent: 'center',
-            paddingRight: isHorizontal ? 16 : 0,
+            paddingRight: isHorizontal ? 12 : 0,
+            gridColumn: isHorizontal ? undefined : 2,
+            gridRow: isHorizontal ? undefined : 1,
           }}
         >
           {TOOLS.map((t) => {
@@ -351,8 +405,8 @@ export default function FloatingToolkit() {
                 title={t.label}
                 className={`icon-btn ${active ? 'active' : ''}`}
                 style={{
-                  width: 32,
-                  height: 32,
+                  width: isHorizontal ? 30 : 32,
+                  height: isHorizontal ? 30 : 32,
                   borderRadius: 7,
                   background: active ? 'rgba(168, 85, 247, 0.26)' : 'rgba(255,255,255,0.03)',
                   border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.08)',
@@ -371,7 +425,7 @@ export default function FloatingToolkit() {
             height: isHorizontal ? 24 : 1,
             background: 'var(--border)',
             flexShrink: 0,
-            display: isHorizontal ? 'none' : 'block',
+            display: 'none',
           }}
         />
 
@@ -381,8 +435,10 @@ export default function FloatingToolkit() {
             display: 'flex',
             flexDirection: isHorizontal ? 'row' : 'column',
             alignItems: 'center',
-            gap: 5,
+            gap: isHorizontal ? 5 : 4,
             paddingTop: 0,
+            gridColumn: isHorizontal ? undefined : 1,
+            gridRow: isHorizontal ? undefined : '1 / span 2',
           }}
         >
           {COLORS.map((c) => {
@@ -393,8 +449,8 @@ export default function FloatingToolkit() {
                 onClick={() => setPen(c, penWidth)}
                 title={`Color ${c}`}
                 style={{
-                  width: isHorizontal ? 20 : 20,
-                  height: isHorizontal ? 20 : 20,
+                  width: isHorizontal ? 18 : 19,
+                  height: isHorizontal ? 18 : 19,
                   borderRadius: '50%',
                   background: c,
                   border: selected ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)',
@@ -438,11 +494,11 @@ export default function FloatingToolkit() {
 
         <div
           style={{
-            width: isHorizontal ? 1 : 28,
-            height: isHorizontal ? 24 : 1,
+            width: isHorizontal ? 1 : 0,
+            height: isHorizontal ? 22 : 0,
             background: 'var(--border)',
             flexShrink: 0,
-            display: isHorizontal ? 'none' : 'block',
+            display: isHorizontal ? 'block' : 'none',
           }}
         />
 
@@ -452,8 +508,11 @@ export default function FloatingToolkit() {
             display: 'flex',
             flexDirection: isHorizontal ? 'row' : 'column',
             alignItems: 'center',
-            gap: 4,
+            gap: isHorizontal ? 2 : 3,
             paddingTop: 0,
+            gridColumn: isHorizontal ? undefined : 2,
+            gridRow: isHorizontal ? undefined : 2,
+            justifyContent: isHorizontal ? undefined : 'center',
           }}
         >
           {sizePresets.map((size, index) => {
@@ -475,8 +534,8 @@ export default function FloatingToolkit() {
                 }}
                 onDoubleClick={() => editSizePreset(index)}
                 style={{
-                  width: 32,
-                  height: 32,
+                  width: isHorizontal ? 26 : 24,
+                  height: isHorizontal ? 26 : 24,
                   borderRadius: 8,
                   display: 'flex',
                   alignItems: 'center',
@@ -508,8 +567,8 @@ export default function FloatingToolkit() {
             title={`Stroke style: ${strokeStyle}`}
             className="icon-btn"
             style={{
-              width: 28,
-              height: 28,
+              width: isHorizontal ? 28 : 24,
+              height: isHorizontal ? 28 : 24,
               fontFamily: 'var(--font-mono)',
               fontSize: 15,
               fontWeight: 700,
