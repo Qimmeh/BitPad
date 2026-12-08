@@ -25,9 +25,12 @@ export async function verifyPastedEmailSignInLink(value: string) {
   if (!supabase) throw new Error('Account sync is not configured yet.');
   if (value.length > 8192) throw new Error('That link is too long. Paste the sign-in link directly from the email.');
 
+  // Accept a URL copied from the email, an HTML-escaped URL, or a Markdown link.
+  const normalized = value.trim().replace(/&amp;/gi, '&');
+  const linkText = normalized.match(/https?:\/\/[^\s<>"']+/i)?.[0]?.replace(/[),.;\]]+$/, '') ?? normalized;
   let initial: URL;
   try {
-    initial = new URL(value.trim());
+    initial = new URL(linkText);
   } catch {
     throw new Error('Paste the full sign-in link from the email.');
   }
@@ -49,12 +52,18 @@ export async function verifyPastedEmailSignInLink(value: string) {
 
   const tokenHash = verificationLink?.searchParams.get('token_hash') ?? verificationLink?.searchParams.get('token');
   const type = verificationLink?.searchParams.get('type');
-  if (!tokenHash || type !== 'magiclink') {
+  if (!tokenHash || (type !== 'magiclink' && type !== 'email')) {
     throw new Error('Paste the original sign-in link from the email. If you already opened it in Safari, request a new link and paste it here without opening it.');
   }
 
-  const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type: 'magiclink' });
-  if (error) throw error;
+  const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+  if (error) {
+    const message = error.message.toLowerCase();
+    if (message.includes('expired') || message.includes('invalid')) {
+      throw new Error('This sign-in link has expired or was already used. Request a new link, then copy it from your email without opening it and paste it here.');
+    }
+    throw error;
+  }
 }
 
 export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[]) {

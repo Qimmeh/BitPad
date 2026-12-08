@@ -22,7 +22,7 @@ export default function AccountSettingsPanel() {
     try {
       await requestEmailSignInLink(email.trim());
       setSent(true);
-      setMessage(`Check ${email.trim()} and open the sign-in link on this iPad to finish signing in to BitPads.`);
+      setMessage(`Check ${email.trim()}. Copy the sign-in link without opening it, return to BitPads, and paste it below.`);
     }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Could not send a sign-in link.'); }
     finally { setBusy(false); }
@@ -56,7 +56,7 @@ export default function AccountSettingsPanel() {
   </div>;
   }
   return <div style={{ display: 'grid', gap: 12 }}>
-    <div style={{ ...card, fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)' }}>We’ll email you a one-time sign-in link. On iPad, Gmail may open it in Safari instead of BitPads. Copy the link from the email, return here, and paste it below. Your notes remain available locally, even offline.</div>
+    <div style={{ ...card, fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)' }}>We’ll email you a one-time sign-in link. Copy the link from the email without opening it, return here, and paste it below. Opening the link in Safari first uses it up. Your notes remain available locally, even offline.</div>
     <label style={{ fontSize: 12, fontWeight: 700 }}>Email<input className="input" style={field} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
     {!sent ? <button className="btn primary" disabled={busy || !email.trim()} onClick={() => void sendLink()}>{busy ? 'Sending…' : 'Email me a sign-in link'}</button> : <>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Paste sign-in link<textarea className="input" style={{ ...field, minHeight: 86, resize: 'vertical', overflowWrap: 'anywhere' }} autoCapitalize="off" autoCorrect="off" spellCheck={false} value={pastedLink} onChange={(e) => setPastedLink(e.target.value)} placeholder="Copy the sign-in link from your email and paste it here" /></label>
