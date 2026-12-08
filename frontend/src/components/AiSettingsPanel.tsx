@@ -12,6 +12,7 @@ import { useAuthUser } from '@/lib/useAuthUser';
 
 export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void }) {
   const [settings, setSettings] = useState(readAiSettings);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [actionDraft, setActionDraft] = useState('');
   const [syncStatus, setSyncStatus] = useState<AiSettingsSyncStatus>('loading');
   const { user, loading, configured } = useAuthUser();
@@ -20,14 +21,21 @@ export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void })
     if (!user) return;
     const ownerId = user.id;
     setSettings(readAiSettingsForUser(ownerId));
+    setHasUnsavedChanges(false);
     setSyncStatus(getAiSettingsSyncStatus(ownerId) ?? 'loading');
     const handleSettingsChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ settings: typeof settings; ownerId?: string }>).detail;
-      if (detail?.ownerId === ownerId) setSettings(detail.settings);
+      const detail = (event as CustomEvent<{ settings: typeof settings; ownerId?: string; source?: 'local' | 'cloud' }>).detail;
+      if (detail?.ownerId === ownerId && detail.source === 'cloud') {
+        setSettings(detail.settings);
+        setHasUnsavedChanges(false);
+      }
     };
     const handleSyncStatus = (event: Event) => {
       const detail = (event as CustomEvent<{ ownerId: string; status: AiSettingsSyncStatus }>).detail;
-      if (detail?.ownerId === ownerId) setSyncStatus(detail.status);
+      if (detail?.ownerId === ownerId) {
+        setSyncStatus(detail.status);
+        if (detail.status === 'error') setHasUnsavedChanges(true);
+      }
     };
     window.addEventListener(AI_SETTINGS_CHANGED_EVENT, handleSettingsChanged);
     window.addEventListener(AI_SETTINGS_SYNC_STATUS_EVENT, handleSyncStatus);
@@ -39,7 +47,13 @@ export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void })
 
   const update = (next: typeof settings) => {
     setSettings(next);
-    if (user) writeAiSettings(next, user.id);
+    setHasUnsavedChanges(true);
+  };
+
+  const save = () => {
+    if (!user || !hasUnsavedChanges) return;
+    writeAiSettings(settings, user.id);
+    setHasUnsavedChanges(false);
   };
 
   const addAction = () => {
@@ -65,7 +79,7 @@ export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void })
         Connect an OpenRouter account. Your key, model, and quick actions sync with your BitPads account across devices.
       </div>
       <div role="status" style={{ color: syncStatus === 'error' ? 'var(--coral)' : 'var(--text-muted)', fontSize: 11 }}>
-        {syncStatus === 'loading' ? 'Loading account AI settings…' : syncStatus === 'saving' ? 'Saving to your account…' : syncStatus === 'error' ? 'Could not sync. Your changes are still saved on this device.' : 'Synced with your account.'}
+        {syncStatus === 'loading' ? 'Loading account AI settings…' : hasUnsavedChanges ? 'You have unsaved changes.' : syncStatus === 'saving' ? 'Saving to your account…' : syncStatus === 'error' ? 'Could not sync. Your changes are still saved on this device. Try Save again.' : 'Saved and synced with your account.'}
       </div>
       <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, fontWeight: 700 }}>
         OpenRouter API key
@@ -109,6 +123,14 @@ export default function AiSettingsPanel({ onSignIn }: { onSignIn?: () => void })
           <button className="btn secondary" onClick={addAction} disabled={syncStatus === 'loading' || !actionDraft.trim()} style={{ padding: '6px 9px', fontSize: 11 }}>Add</button>
         </div>
       </div>
+      <button
+        className="btn primary"
+        onClick={save}
+        disabled={syncStatus === 'loading' || syncStatus === 'saving' || !hasUnsavedChanges}
+        style={{ alignSelf: 'flex-start', minWidth: 96 }}
+      >
+        {syncStatus === 'saving' ? 'Saving…' : hasUnsavedChanges ? 'Save changes' : 'Saved'}
+      </button>
     </div>
   );
 }
