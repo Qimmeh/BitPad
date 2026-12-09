@@ -240,6 +240,19 @@ a {
   opacity: 0.35;
 }
 
+@media (pointer: coarse) {
+  .app-shell .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .app-shell .btn,
+  .app-shell .input,
+  .app-shell .menu-item {
+    min-height: 44px;
+  }
+}
+
 /* Pixel badge */
 .badge-pixel {
   display: inline-flex;

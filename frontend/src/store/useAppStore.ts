@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import type { Folder, Note, PaperStyle, ShapeKind, Stroke, ToolId } from '@/types';
 import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
-import { rememberDeletedNote } from '@/lib/supabase';
+import { rememberDeletedNote, rememberRestoredNote } from '@/lib/supabase';
 
 const SCANLINES_KEY = 'bitpad.scanlines';
 const PEN_MODE_KEY = 'bitpad.penMode';
@@ -101,6 +101,7 @@ interface AppState {
   updateFolder: (id: string, patch: Partial<Folder>) => void;
   moveNoteToFolder: (noteId: string, folderId: string | null) => void;
   deleteNote: (id: string) => void;
+  restoreNote: (note: Note) => void;
   deleteFolder: (id: string) => void;
   setStrokes: (strokes: Stroke[]) => void;
   addStroke: (stroke: Stroke) => void;
@@ -309,6 +310,15 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     void db.deleteNote(id).catch((err) =>
       console.error('[bitpad] failed to delete note from disk:', err)
+    );
+  },
+
+  restoreNote: (note) => {
+    rememberRestoredNote(note.id);
+    const restored = { ...note, updatedAt: Date.now() };
+    set((state) => ({ notes: [restored, ...state.notes.filter((item) => item.id !== note.id)] }));
+    void db.saveNote(restored).catch((err) =>
+      console.error('[bitpad] failed to restore deleted note:', err)
     );
   },
 

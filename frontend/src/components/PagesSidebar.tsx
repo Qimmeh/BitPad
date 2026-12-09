@@ -14,6 +14,8 @@ export default function PagesSidebar({
   paperStyle,
   onSelectPage,
   onAddPage,
+  onDuplicatePage,
+  onMovePage,
   onClearPage,
   onDeletePage,
   onClose,
@@ -24,6 +26,8 @@ export default function PagesSidebar({
   paperStyle: PaperStyle;
   onSelectPage: (pageIndex: number) => void;
   onAddPage: () => void;
+  onDuplicatePage: (pageIndex: number) => void;
+  onMovePage: (fromIndex: number, toIndex: number) => void;
   onClearPage: (pageIndex: number) => void;
   onDeletePage: (pageIndex: number) => void;
   onClose: () => void;
@@ -193,6 +197,8 @@ export default function PagesSidebar({
                   justifyContent: 'space-between',
                   marginTop: 8,
                   padding: '0 2px',
+                  flexWrap: 'wrap',
+                  gap: 6,
                 }}
               >
                 <button
@@ -204,6 +210,7 @@ export default function PagesSidebar({
                     display: 'flex',
                     alignItems: 'center',
                     gap: 6,
+                    flex: '1 1 72px',
                   }}
                 >
                   <span
@@ -221,11 +228,38 @@ export default function PagesSidebar({
                   <span>{pageStrokes.length} strokes</span>
                 </button>
 
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  <button
+                    onClick={() => onMovePage(idx, idx - 1)}
+                    title={`Move page ${idx + 1} up`}
+                    aria-label={`Move page ${idx + 1} up`}
+                    disabled={idx === 0}
+                    className="icon-btn page-action"
+                  >
+                    <span aria-hidden="true">↑</span>
+                  </button>
+                  <button
+                    onClick={() => onMovePage(idx, idx + 1)}
+                    title={`Move page ${idx + 1} down`}
+                    aria-label={`Move page ${idx + 1} down`}
+                    disabled={idx === pageCount - 1}
+                    className="icon-btn page-action"
+                  >
+                    <span aria-hidden="true">↓</span>
+                  </button>
+                  <button
+                    onClick={() => onDuplicatePage(idx)}
+                    title={`Duplicate page ${idx + 1}`}
+                    aria-label={`Duplicate page ${idx + 1}`}
+                    className="icon-btn page-action"
+                  >
+                    <Icon name="copy" size={16} />
+                  </button>
                   {pageStrokes.length > 0 && (
                     <button
                       onClick={() => onClearPage(idx)}
                       title={`Clear page ${idx + 1}`}
+                      aria-label={`Clear page ${idx + 1}`}
                       className="icon-btn"
                       style={{ width: 24, height: 24 }}
                     >
@@ -236,6 +270,7 @@ export default function PagesSidebar({
                     <button
                       onClick={() => onDeletePage(idx)}
                       title={`Delete page ${idx + 1}`}
+                      aria-label={`Delete page ${idx + 1}`}
                       className="icon-btn"
                       style={{ width: 24, height: 24, color: 'var(--coral)' }}
                     >

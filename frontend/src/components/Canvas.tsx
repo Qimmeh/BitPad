@@ -1,7 +1,7 @@
 /* frontend/src/components/Canvas.tsx — Codédex-styled multi-page infinite-scroll drawing canvas. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import type { NoteImage, PaperStyle, ShapeKind, Stroke } from '@/types';
+import type { Note, NoteImage, PaperStyle, ShapeKind, Stroke } from '@/types';
 import { A4 } from '@/types';
 import { cloneStrokes, createStroke, newStrokeId, strokeBounds } from '@/lib/strokes';
 import { decodeNoteFile } from '@/lib/notability-import';
@@ -84,7 +84,9 @@ function isNearlyStraight(points: PagePoint[]): boolean {
   });
 }
 
-export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; onOpenAccount: () => void }) {
+type SaveStatus = 'saving' | 'local' | 'syncing' | 'synced' | 'offline' | 'save-error' | 'sync-error';
+
+export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus }: { onBack: () => void; onOpenAccount: () => void; onDeleteNote: (note: Note) => void; saveStatus: SaveStatus }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -154,7 +156,6 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const setSelectedStrokeIds = useAppStore((s) => s.setSelectedStrokeIds);
   const setZoom = useAppStore((s) => s.setZoom);
   const updateNote = useAppStore((s) => s.updateNote);
-  const deleteNote = useAppStore((s) => s.deleteNote);
   const addNote = useAppStore((s) => s.addNote);
   const setStrokes = useAppStore((s) => s.setStrokes);
   const initHistory = useAppStore((s) => s.initHistory);
@@ -175,6 +176,14 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     [notes, activeNoteId]
   );
   useEffect(() => {
+    // A page-level Undo belongs to the note where the action happened.
+    // Dismiss it when navigating to another note so Ctrl+Z cannot edit that note.
+    setToastAction(null);
+    setToast(null);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = null;
+  }, [activeNoteId]);
+  useEffect(() => {
     backgroundImagesRef.current.clear();
     setSelectedImage(null);
   }, [activeNoteId]);
@@ -188,14 +197,20 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
   const [pageNotice, setPageNotice] = useState<number | null>(null);
   const pageNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [toastAction, setToastAction] = useState<{ label: string; onClick: () => void } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restoredViewportRef = useRef<{ noteId: string; key: string } | null>(null);
 
-  const showToast = useCallback((msg: string) => {
+  const showToast = useCallback((msg: string, action?: { label: string; onClick: () => void }) => {
     setToast(msg);
+    setToastAction(action ?? null);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 1800);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      setToastAction(null);
+      toastTimerRef.current = null;
+    }, action ? 6000 : 1800);
   }, []);
 
   const showPageNotice = useCallback((page: number) => {
@@ -820,6 +835,15 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
 
   /* ---------- keyboard shortcuts (Undo / Redo / Delete selection) ---------- */
   const handleUndoClick = useCallback(() => {
+    if (toastAction) {
+      const action = toastAction;
+      setToast(null);
+      setToastAction(null);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+      action.onClick();
+      return;
+    }
     const state = useAppStore.getState();
     const curCount = activeStrokes().length;
     console.log('[Canvas UI] Undo button clicked', {
@@ -835,7 +859,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     } else {
       showToast('Nothing to undo');
     }
-  }, [activeStrokes, undo, draw, showToast]);
+  }, [activeStrokes, undo, draw, showToast, toastAction]);
 
   const handleRedoClick = useCallback(() => {
     const state = useAppStore.getState();
@@ -1547,6 +1571,74 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     setPageCount(next);
     if (activeNoteId) updateNote(activeNoteId, { pageCount: next });
     setTimeout(() => jumpToPage(next - 1), 40);
+    showToast(`Added Page ${next}`);
+  };
+
+  const handleDuplicatePage = (pageIdx: number) => {
+    if (!activeNoteId || !activeNote) return;
+    const insertIndex = pageIdx + 1;
+    const currentStrokes = cloneStrokes(activeStrokes());
+    const pageStrokes = currentStrokes.filter((stroke) => stroke.points.some((point) => Math.floor(point.y / PITCH) === pageIdx));
+    const shiftedStrokes = currentStrokes.map((stroke) => ({
+      ...stroke,
+      points: stroke.points.map((point) => Math.floor(point.y / PITCH) >= insertIndex ? { ...point, y: point.y + PITCH } : point),
+    }));
+    const duplicateStrokes = cloneStrokes(pageStrokes).map((stroke) => ({
+      ...stroke,
+      id: newStrokeId(),
+      points: stroke.points.map((point) => ({ ...point, y: point.y + PITCH })),
+    }));
+    const currentImages = (activeNote.images ?? []).map((image) => ({ ...image }));
+    const shiftedImages = currentImages.map((image) => Math.floor(image.y / PITCH) >= insertIndex ? { ...image, y: image.y + PITCH } : image);
+    const duplicateImages = currentImages
+      .filter((image) => Math.floor(image.y / PITCH) === pageIdx)
+      .map((image) => ({ ...image, id: newStrokeId(), y: image.y + PITCH }));
+    const pageBackgrounds = activeNote.pageBackgrounds?.slice();
+    if (pageBackgrounds) pageBackgrounds.splice(insertIndex, 0, pageBackgrounds[pageIdx]);
+    const nextStrokes = [...shiftedStrokes, ...duplicateStrokes];
+    setStrokes(nextStrokes);
+    pushHistory(nextStrokes);
+    setPageCount((count) => count + 1);
+    updateNote(activeNoteId, {
+      pageCount: pageCount + 1,
+      images: [...shiftedImages, ...duplicateImages],
+      pageBackgrounds,
+    });
+    currentPageRef.current = insertIndex;
+    setCurrentPage(insertIndex);
+    setTimeout(() => jumpToPage(insertIndex), 40);
+    showToast(`Duplicated Page ${pageIdx + 1}`);
+  };
+
+  const handleMovePage = (fromIndex: number, toIndex: number) => {
+    if (!activeNoteId || !activeNote || fromIndex === toIndex || toIndex < 0 || toIndex >= pageCount) return;
+    const mapY = (y: number) => {
+      const pageIndex = Math.max(0, Math.floor(y / PITCH));
+      let nextIndex = pageIndex;
+      if (pageIndex === fromIndex) nextIndex = toIndex;
+      else if (fromIndex < toIndex && pageIndex > fromIndex && pageIndex <= toIndex) nextIndex = pageIndex - 1;
+      else if (toIndex < fromIndex && pageIndex >= toIndex && pageIndex < fromIndex) nextIndex = pageIndex + 1;
+      return y + (nextIndex - pageIndex) * PITCH;
+    };
+    const nextStrokes = cloneStrokes(activeStrokes()).map((stroke) => ({
+      ...stroke,
+      points: stroke.points.map((point) => ({ ...point, y: mapY(point.y) })),
+    }));
+    const images = (activeNote.images ?? []).map((image) => ({ ...image, y: mapY(image.y) }));
+    const pageBackgrounds = activeNote.pageBackgrounds?.slice();
+    if (pageBackgrounds) {
+      const [background] = pageBackgrounds.splice(fromIndex, 1);
+      pageBackgrounds.splice(toIndex, 0, background);
+    }
+    setStrokes(nextStrokes);
+    pushHistory(nextStrokes);
+    updateNote(activeNoteId, { images, pageBackgrounds });
+    if (currentPageRef.current === fromIndex) currentPageRef.current = toIndex;
+    else if (fromIndex < toIndex && currentPageRef.current > fromIndex && currentPageRef.current <= toIndex) currentPageRef.current -= 1;
+    else if (toIndex < fromIndex && currentPageRef.current >= toIndex && currentPageRef.current < fromIndex) currentPageRef.current += 1;
+    setCurrentPage(currentPageRef.current);
+    setTimeout(() => jumpToPage(currentPageRef.current), 40);
+    showToast(`Moved Page ${fromIndex + 1} to ${toIndex + 1}`);
   };
 
   const handleClearPage = (pageIdx: number) => {
@@ -1566,6 +1658,13 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
     if (pageCount <= 1) return;
     const top = pageIdx * PITCH;
     const bottom = top + PAGE_H;
+    const removedStrokes = cloneStrokes(
+      activeStrokes().filter((stroke) => stroke.points.some((point) => point.y >= top && point.y <= bottom))
+    );
+    const removedImages = (activeNote?.images ?? [])
+      .filter((image) => Math.floor(image.y / PITCH) === pageIdx)
+      .map((image) => ({ ...image }));
+    const removedBackground = activeNote?.pageBackgrounds?.[pageIdx];
     const next = cloneStrokes(
       activeStrokes().filter((s) => !s.points.some((p) => p.y >= top && p.y <= bottom))
     ).map((s) => ({
@@ -1582,12 +1681,52 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
         if (imagePage === pageIdx) return [];
         return [{ ...image, y: image.y > bottom ? image.y - PITCH : image.y }];
       });
-      updateNote(activeNoteId, { pageCount: nextPages, images });
+      const pageBackgrounds = activeNote?.pageBackgrounds?.filter((_, index) => index !== pageIdx);
+      updateNote(activeNoteId, { pageCount: nextPages, images, pageBackgrounds });
     }
-    showToast(`Deleted Page ${pageIdx + 1}`);
+    const nextCurrentPage = currentPageRef.current > pageIdx
+      ? currentPageRef.current - 1
+      : Math.min(currentPageRef.current, nextPages - 1);
+    currentPageRef.current = nextCurrentPage;
+    setCurrentPage(nextCurrentPage);
+    setTimeout(() => jumpToPage(nextCurrentPage), 40);
+    showToast(`Deleted Page ${pageIdx + 1}`, {
+      label: 'Undo',
+      onClick: () => {
+        if (!activeNoteId) return;
+        const latestNote = useAppStore.getState().notes.find((note) => note.id === activeNoteId);
+        const restoredStrokes = [
+          ...cloneStrokes(activeStrokes()).map((stroke) => ({
+            ...stroke,
+            points: stroke.points.map((point) => Math.floor(point.y / PITCH) >= pageIdx ? { ...point, y: point.y + PITCH } : point),
+          })),
+          ...removedStrokes,
+        ];
+        const restoredImages = [
+          ...(latestNote?.images ?? []).map((image) => Math.floor(image.y / PITCH) >= pageIdx ? { ...image, y: image.y + PITCH } : { ...image }),
+          ...removedImages,
+        ];
+        const restoredBackgrounds = latestNote?.pageBackgrounds?.slice() ?? (removedBackground !== undefined ? [] : undefined);
+        if (restoredBackgrounds) restoredBackgrounds.splice(pageIdx, 0, removedBackground ?? '');
+        const restoredPageCount = (latestNote?.pageCount ?? Math.max(1, pageCount)) + 1;
+        setStrokes(restoredStrokes);
+        pushHistory(restoredStrokes);
+        setPageCount(restoredPageCount);
+        updateNote(activeNoteId, {
+          pageCount: restoredPageCount,
+          images: restoredImages,
+          pageBackgrounds: restoredBackgrounds,
+        });
+        const restoredCurrentPage = currentPageRef.current >= pageIdx ? currentPageRef.current + 1 : currentPageRef.current;
+        currentPageRef.current = restoredCurrentPage;
+        setCurrentPage(restoredCurrentPage);
+        setTimeout(() => jumpToPage(restoredCurrentPage), 40);
+        showToast(`Page ${pageIdx + 1} restored`);
+      },
+    });
   };
 
-  const canUndo = historyIndex > 0;
+  const canUndo = !!toastAction || historyIndex > 0;
   const canRedo = historyIndex < historyLength - 1;
 
   return (
@@ -1656,6 +1795,31 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
           >
             <Icon name="trash" size={15} />
           </button>
+          <span
+            role="status"
+            aria-live="polite"
+            title={{
+              saving: 'Saving this note on this iPad…',
+              local: 'Saved on this iPad',
+              syncing: 'Syncing your notes with your account…',
+              synced: 'Saved on this iPad and synced with your account',
+              offline: 'Saved on this iPad. Cloud sync will resume when you are online.',
+              'save-error': 'BitPads could not save this note on this device. Check available storage.',
+              'sync-error': 'This note is saved on this iPad, but account sync failed and will retry later.',
+            }[saveStatus]}
+            style={{
+              maxWidth: 156,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+              padding: '0 5px',
+              fontSize: 10,
+              fontWeight: 700,
+              color: saveStatus === 'save-error' || saveStatus === 'sync-error' ? 'var(--coral)' : saveStatus === 'synced' ? 'var(--mint)' : 'var(--text-muted)',
+            }}
+          >
+            {{ saving: 'Saving…', local: 'Saved on iPad', syncing: 'Syncing…', synced: 'Synced', offline: 'Saved offline', 'save-error': 'Save failed', 'sync-error': 'Sync issue' }[saveStatus]}
+          </span>
         </div>
 
         {/* Top-right: Undo · Redo · Share · More (⋯) · AI · Pages */}
@@ -1678,7 +1842,7 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
             onClick={handleUndoClick}
             disabled={!canUndo}
             className="icon-btn"
-            title={`Undo (Ctrl+Z) · ${historyIndex}/${Math.max(0, historyLength - 1)}`}
+            title={toastAction ? 'Undo page deletion (Ctrl+Z)' : `Undo (Ctrl+Z) · ${historyIndex}/${Math.max(0, historyLength - 1)}`}
             aria-label="Undo"
           >
             <Icon name="undo" size={16} />
@@ -1788,11 +1952,9 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               }
             }}
             onDeleteNote={() => {
-              if (window.confirm(`Delete "${activeNote.title || 'Untitled Note'}"?`)) {
-                deleteNote(activeNote.id);
-                setOpenPopover(null);
-                onBack();
-              }
+              onDeleteNote(activeNote);
+              setOpenPopover(null);
+              onBack();
             }}
           />
         )}
@@ -1966,10 +2128,29 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
               fontSize: 11,
               color: 'var(--pixel-yellow)',
               zIndex: 100,
-              pointerEvents: 'none',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 12,
+              pointerEvents: toastAction ? 'auto' : 'none',
             }}
           >
             {toast}
+            {toastAction && (
+              <button
+                className="btn secondary"
+                style={{ minHeight: 44, padding: '7px 14px', fontSize: 12 }}
+                onClick={() => {
+                  const action = toastAction;
+                  setToast(null);
+                  setToastAction(null);
+                  if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+                  toastTimerRef.current = null;
+                  action.onClick();
+                }}
+              >
+                {toastAction.label}
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1983,6 +2164,8 @@ export default function Canvas({ onBack, onOpenAccount }: { onBack: () => void; 
           paperStyle={paperStyle}
           onSelectPage={jumpToPage}
           onAddPage={handleAddPage}
+          onDuplicatePage={handleDuplicatePage}
+          onMovePage={handleMovePage}
           onClearPage={handleClearPage}
           onDeletePage={handleDeletePage}
           onClose={() => setShowPagesSidebar(false)}

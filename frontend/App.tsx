@@ -11,11 +11,12 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
 import SettingsPage, { AccountPage } from '@/components/SettingsPage';
 import type { Folder, Note, PaperStyle } from '@/types';
-import { clearDeletedNotes, deleteCloudNotes, getDeletedNoteIds, supabase, syncWorkspace } from '@/lib/supabase';
+import { clearDeletedNotes, clearRestoredNotes, deleteCloudNotes, getDeletedNoteIds, getRestoredNoteIds, supabase, syncWorkspace } from '@/lib/supabase';
 import { getAppZoomMultiplier } from '@/lib/appZoom';
 import { AI_SETTINGS_CHANGED_EVENT, saveAiSettingsToCloud, setAiSettingsSyncStatus, syncAiSettingsFromCloud, type AiSettings } from '@/lib/ai-settings';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery' | 'settings' | 'account';
+type NoteSaveStatus = 'saving' | 'local' | 'syncing' | 'synced' | 'offline' | 'save-error' | 'sync-error';
 
 export default function App() {
   const notes = useAppStore((s) => s.notes);
@@ -37,9 +38,12 @@ export default function App() {
   const [view, setView] = useState<View>('home');
   const [previousView, setPreviousView] = useState<Exclude<View, 'canvas'>>('home');
   const [appZoomNotice, setAppZoomNotice] = useState<string | null>(null);
+  const [noteSaveStatus, setNoteSaveStatus] = useState<NoteSaveStatus>('local');
+  const [deletedNoteUndos, setDeletedNoteUndos] = useState<Note[]>([]);
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
   const cloudSyncing = useRef(false);
+  const deletedNoteUndoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const newNoteDrafts = useRef(new Map<string, { title: string; paperStyle?: PaperStyle }>());
 
   const setZoom = (factor: number) => {
@@ -102,6 +106,31 @@ export default function App() {
     if (!hasContent) useAppStore.getState().deleteNote(id);
     newNoteDrafts.current.delete(id);
   };
+
+  const deleteNoteWithUndo = (note: Note) => {
+    if (deletedNoteUndoTimer.current) clearTimeout(deletedNoteUndoTimer.current);
+    setDeletedNoteUndos((items) => [...items.filter((item) => item.id !== note.id), note]);
+    useAppStore.getState().deleteNote(note.id);
+    deletedNoteUndoTimer.current = setTimeout(() => {
+      setDeletedNoteUndos([]);
+      deletedNoteUndoTimer.current = null;
+    }, 6000);
+  };
+
+  const undoDeleteNote = () => {
+    const note = deletedNoteUndos[deletedNoteUndos.length - 1];
+    if (!note) return;
+    useAppStore.getState().restoreNote(note);
+    setDeletedNoteUndos((items) => items.filter((item) => item.id !== note.id));
+    if (deletedNoteUndos.length <= 1) {
+      if (deletedNoteUndoTimer.current) clearTimeout(deletedNoteUndoTimer.current);
+      deletedNoteUndoTimer.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    if (deletedNoteUndoTimer.current) clearTimeout(deletedNoteUndoTimer.current);
+  }, []);
 
   /* ---------- boot: load the local-first store once ---------- */
   useEffect(() => {
@@ -185,6 +214,7 @@ export default function App() {
         return;
       }
       cloudSyncing.current = true;
+      setNoteSaveStatus('syncing');
       try {
         if (aiSettingsOwnerId !== ownerId) {
           try {
@@ -200,14 +230,21 @@ export default function App() {
         // A device workspace is linked to its first account to avoid uploading another person's notes.
         if (previousOwner && previousOwner !== ownerId) {
           console.warn('[bitpad] Local workspace is linked to a different account; cloud sync skipped.');
+          setNoteSaveStatus('local');
           return;
         }
         localStorage.setItem(ownerKey, ownerId);
         const [noteRows, folderRows] = await Promise.all([db.listNotes(), db.listFolders()]);
-        const localNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
+        const persistedNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
+        const persistedIds = new Set(persistedNotes.map((note) => note.id));
+        // Include a freshly restored or created note even if its IndexedDB write
+        // has not committed yet; otherwise an in-flight sync can drop it again.
+        const pendingLocalNotes = useAppStore.getState().notes.filter((note) => !persistedIds.has(note.id));
+        const localNotes = [...persistedNotes, ...pendingLocalNotes];
         const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
         const deletedAtSyncStart = getDeletedNoteIds();
-        const merged = await syncWorkspace(ownerId, localNotes, localFolders, deletedAtSyncStart);
+        const restoredAtSyncStart = getRestoredNoteIds();
+        const merged = await syncWorkspace(ownerId, localNotes, localFolders, deletedAtSyncStart, restoredAtSyncStart);
         if (!merged || disposed) return;
         // A deletion can happen while the initial cloud read is in flight. Sweep
         // tombstones again before applying the merge so that stale cloud rows
@@ -218,6 +255,7 @@ export default function App() {
         const mergedNotes = merged.notes.filter((note) => !deletedSet.has(note.id));
         await Promise.all([
           ...mergedNotes.map((note) => db.saveNote(note)),
+          ...merged.deletedNoteIds.map((id) => db.deleteNote(id)),
           ...deletedBeforeApply.map((id) => db.deleteNote(id)),
           ...merged.folders.map((folder) => db.saveFolder(folder)),
         ]);
@@ -232,9 +270,12 @@ export default function App() {
           setNotes(mergedNotes.filter((note) => !deletedAtApplySet.has(note.id)));
           setFolders(merged.folders);
           clearDeletedNotes(deletedAtApply);
+          clearRestoredNotes(restoredAtSyncStart);
         }
+        setNoteSaveStatus('synced');
       } catch (error) {
         console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
+        setNoteSaveStatus('sync-error');
       } finally {
         cloudSyncing.current = false;
         if (syncRequestedWhileBusy && currentOwnerId && !disposed) {
@@ -289,7 +330,7 @@ export default function App() {
       ].join('|');
       if (signature(state) === signature(previous)) return;
       if (cloudSyncing.current) {
-        if (getDeletedNoteIds().length) syncRequestedWhileBusy = true;
+        syncRequestedWhileBusy = true;
         return;
       }
       if (storeTimer) clearTimeout(storeTimer);
@@ -327,10 +368,16 @@ export default function App() {
       if (sig(cur) === sig(old) || !cur) return;
       if (timer) clearTimeout(timer);
       const noteId = cur.id;
+      setNoteSaveStatus('saving');
       timer = setTimeout(() => {
         const latest = useAppStore.getState().notes.find((note) => note.id === noteId);
         if (!latest) return;
-        void db.saveNote(latest).catch((err) => console.error('[bitpad] autosave failed:', err));
+        void db.saveNote(latest).then(() => {
+          setNoteSaveStatus(navigator.onLine ? 'local' : 'offline');
+        }).catch((err) => {
+          console.error('[bitpad] autosave failed:', err);
+          setNoteSaveStatus('save-error');
+        });
       }, 500);
     });
     return () => {
@@ -491,7 +538,7 @@ export default function App() {
 
           <main className="app-main">
             {isCanvas ? (
-              <Canvas onBack={exitCanvas} onOpenAccount={() => handleNav('account')} />
+              <Canvas onBack={exitCanvas} onOpenAccount={() => handleNav('account')} onDeleteNote={deleteNoteWithUndo} saveStatus={noteSaveStatus} />
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={(id) => void openNote(id)} onNewNote={() => newNote(null)} />
             ) : view === 'settings' ? (
@@ -506,6 +553,7 @@ export default function App() {
                 onNoteSelect={(id) => void openNote(id)}
                 onNewNote={(folderId) => newNote(folderId)}
                 onOpenFolder={openFolder}
+                onDeleteNote={deleteNoteWithUndo}
               />
             ) : (
               <Home
@@ -539,6 +587,32 @@ export default function App() {
             }}
           >
             {appZoomNotice}
+          </div>
+        )}
+        {deletedNoteUndos.length > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="glass-panel no-drag"
+            style={{
+              position: 'fixed',
+              left: '50%',
+              bottom: 'calc(18px + var(--safe-area-inset-bottom))',
+              transform: 'translateX(-50%)',
+              zIndex: 220,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 14,
+              padding: '8px 10px 8px 16px',
+              borderRadius: 12,
+              color: 'var(--text)',
+              fontSize: 13,
+              fontWeight: 700,
+              boxShadow: '0 8px 28px rgba(0,0,0,.4)',
+            }}
+          >
+            <span>{deletedNoteUndos.length > 1 ? `${deletedNoteUndos.length} notes deleted` : 'Note deleted'}</span>
+            <button className="btn secondary" onClick={undoDeleteNote} style={{ minHeight: 44, padding: '8px 16px' }}>Undo</button>
           </div>
         )}
       </div>

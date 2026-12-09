@@ -20,6 +20,7 @@ export default function NotesList({
   onNoteSelect,
   onNewNote,
   onOpenFolder,
+  onDeleteNote,
 }: {
   notes: Note[];
   folders: Folder[];
@@ -27,13 +28,14 @@ export default function NotesList({
   onNoteSelect: (id: string | null) => void;
   onNewNote: (folderId: string | null) => void;
   onOpenFolder: (id: string | null) => void;
+  onDeleteNote: (note: Note) => void;
 }) {
   const folder = folders.find((f) => f.id === activeFolderId) ?? null;
   const moveNoteToFolder = useAppStore((s) => s.moveNoteToFolder);
-  const deleteNote = useAppStore((s) => s.deleteNote);
 
   const [previews, setPreviews] = useState<Record<string, Stroke[]>>({});
   const [previewBackgrounds, setPreviewBackgrounds] = useState<Record<string, string>>({});
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -63,9 +65,14 @@ export default function NotesList({
     };
   }, [notes]);
 
-  const unfiled = notes.filter((n) => !n.folderId);
   const inFolder = (id: string) => notes.filter((n) => n.folderId === id);
-  const shown = folder ? inFolder(folder.id) : notes;
+  const allShown = folder ? inFolder(folder.id) : notes;
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const shown = normalizedQuery
+    ? allShown.filter((note) => note.title.toLocaleLowerCase().includes(normalizedQuery))
+    : allShown;
+  const unfiled = shown.filter((n) => !n.folderId);
+  const shownInFolder = (id: string) => shown.filter((n) => n.folderId === id);
 
   const section = (
     title: string,
@@ -103,9 +110,7 @@ export default function NotesList({
             folder={folders.find((f) => f.id === note.folderId) ?? null}
             onOpen={() => onNoteSelect(note.id)}
             onMove={(targetFolderId) => moveNoteToFolder(note.id, targetFolderId)}
-            onDelete={() => {
-              if (window.confirm(`Delete "${note.title || 'Untitled Note'}"?`)) deleteNote(note.id);
-            }}
+            onDelete={() => onDeleteNote(note)}
           />
         ))}
       </div>
@@ -126,9 +131,18 @@ export default function NotesList({
             {folder ? folder.title : 'All Notes'}
           </h1>
           <span className="badge-pixel">
-            {shown.length} {shown.length === 1 ? 'note' : 'notes'}
+            {normalizedQuery ? `${shown.length} of ${allShown.length}` : shown.length} {shown.length === 1 ? 'note' : 'notes'}
           </span>
           <div style={{ flex: 1 }} />
+          <input
+            className="input"
+            type="search"
+            aria-label="Search note titles"
+            placeholder="Search note titles…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            style={{ width: 'clamp(180px, 24vw, 300px)', minHeight: 44, padding: '9px 12px' }}
+          />
           {folder && (
             <button
               className="btn"
@@ -156,18 +170,24 @@ export default function NotesList({
               textAlign: 'center',
             }}
           >
-            <Icon name={folder ? 'folder' : 'note'} size={38} color="var(--text-dim)" />
+            <Icon name={normalizedQuery ? 'search' : folder ? 'folder' : 'note'} size={38} color="var(--text-dim)" />
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
-              {folder ? 'This folder is empty' : 'No notes yet'}
+              {normalizedQuery ? 'No matching notes' : folder ? 'This folder is empty' : 'No notes yet'}
             </div>
             <div style={{ fontSize: 13, maxWidth: 340 }}>
-              {folder
+              {normalizedQuery
+                ? 'Try a different title or clear your search.'
+                : folder
                 ? 'Create a note inside this folder to get started.'
                 : 'Create your first multi-page A4 canvas with the New Note button.'}
             </div>
-            <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)}>
-              <Icon name="plus" size={14} /> New Note
-            </button>
+            {normalizedQuery ? (
+              <button className="btn secondary" onClick={() => setQuery('')}>Clear search</button>
+            ) : (
+              <button className="btn primary" onClick={() => onNewNote(folder?.id ?? null)}>
+                <Icon name="plus" size={14} /> New Note
+              </button>
+            )}
           </div>
         ) : folder ? (
           <div style={GRID}>
@@ -181,9 +201,7 @@ export default function NotesList({
                 folder={folder}
                 onOpen={() => onNoteSelect(note.id)}
                 onMove={(targetFolderId) => moveNoteToFolder(note.id, targetFolderId)}
-                onDelete={() => {
-                  if (window.confirm(`Delete "${note.title || 'Untitled Note'}"?`)) deleteNote(note.id);
-                }}
+                onDelete={() => onDeleteNote(note)}
               />
             ))}
           </div>
@@ -191,8 +209,8 @@ export default function NotesList({
           <>
             {unfiled.length > 0 && section('Unfiled', unfiled, 'unfiled', null)}
             {folders
-              .filter((f) => inFolder(f.id).length > 0)
-              .map((f) => section(f.title, inFolder(f.id), f.id, f.id, () => onOpenFolder(f.id)))}
+              .filter((f) => shownInFolder(f.id).length > 0)
+              .map((f) => section(f.title, shownInFolder(f.id), f.id, f.id, () => onOpenFolder(f.id)))}
           </>
         )}
       </div>

@@ -43,17 +43,33 @@ create table if not exists public.notes (
   primary key (owner_id, id)
 );
 
+-- Account-scoped tombstones keep a deleted note from returning when another
+-- device later syncs an older local copy of that note.
+create table if not exists public.note_deletions (
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  note_id text not null,
+  deleted_at timestamptz not null default now(),
+  primary key (owner_id, note_id)
+);
+
 -- Keep existing workspaces compatible with imported course documents.
 alter table public.notes add column if not exists page_backgrounds jsonb;
 alter table public.notes add column if not exists attachment jsonb;
 
 alter table public.notes enable row level security;
 alter table public.folders enable row level security;
-revoke all on public.notes, public.folders from anon, public;
-grant select, insert, update, delete on public.notes, public.folders to authenticated;
+alter table public.note_deletions enable row level security;
+revoke all on public.notes, public.folders, public.note_deletions from anon, public;
+grant select, insert, update, delete on public.notes, public.folders, public.note_deletions to authenticated;
 
 drop policy if exists "Users manage their own notes" on public.notes;
 create policy "Users manage their own notes" on public.notes
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "Users manage their own note deletions" on public.note_deletions;
+create policy "Users manage their own note deletions" on public.note_deletions
   for all to authenticated
   using ((select auth.uid()) = owner_id)
   with check ((select auth.uid()) = owner_id);
@@ -105,3 +121,4 @@ create policy "Users manage their own AI chat histories" on public.ai_chat_histo
 
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists folders_owner_updated_idx on public.folders(owner_id, updated_at desc);
+create index if not exists note_deletions_owner_deleted_idx on public.note_deletions(owner_id, deleted_at desc);

@@ -12,6 +12,7 @@ export const supabase = url && key ? createClient(url, key, {
 }) : null;
 
 const DELETED_NOTES_KEY = 'bitpads-deleted-notes-v1';
+const RESTORED_NOTES_KEY = 'bitpads-restored-notes-v1';
 
 export function getDeletedNoteIds(): string[] {
   try {
@@ -24,6 +25,9 @@ export function getDeletedNoteIds(): string[] {
 
 export function rememberDeletedNote(id: string) {
   try {
+    const restored = new Set(getRestoredNoteIds());
+    restored.delete(id);
+    localStorage.setItem(RESTORED_NOTES_KEY, JSON.stringify([...restored]));
     const deleted = new Set(getDeletedNoteIds());
     deleted.add(id);
     localStorage.setItem(DELETED_NOTES_KEY, JSON.stringify([...deleted]));
@@ -42,9 +46,52 @@ export function clearDeletedNotes(ids: string[]) {
   }
 }
 
+export function getRestoredNoteIds(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(RESTORED_NOTES_KEY) || '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberRestoredNote(id: string) {
+  try {
+    const deleted = new Set(getDeletedNoteIds());
+    deleted.delete(id);
+    localStorage.setItem(DELETED_NOTES_KEY, JSON.stringify([...deleted]));
+    const restored = new Set(getRestoredNoteIds());
+    restored.add(id);
+    localStorage.setItem(RESTORED_NOTES_KEY, JSON.stringify([...restored]));
+  } catch (error) {
+    console.error('[bitpad] failed to persist note restore for cloud sync:', error);
+  }
+}
+
+export function clearRestoredNotes(ids: string[]) {
+  if (!ids.length) return;
+  const removed = new Set(ids);
+  try {
+    localStorage.setItem(RESTORED_NOTES_KEY, JSON.stringify(getRestoredNoteIds().filter((id) => !removed.has(id))));
+  } catch (error) {
+    console.error('[bitpad] failed to clear synced note restores:', error);
+  }
+}
+
 export async function deleteCloudNotes(ownerId: string, ids: string[]) {
   if (!supabase || !ids.length) return;
+  const { error: tombstoneError } = await supabase.from('note_deletions').upsert(
+    ids.map((note_id) => ({ owner_id: ownerId, note_id, deleted_at: new Date().toISOString() })),
+    { onConflict: 'owner_id,note_id' },
+  );
+  if (tombstoneError) throw tombstoneError;
   const { error } = await supabase.from('notes').delete().eq('owner_id', ownerId).in('id', ids);
+  if (error) throw error;
+}
+
+async function restoreCloudNoteDeletions(ownerId: string, ids: string[]) {
+  if (!supabase || !ids.length) return;
+  const { error } = await supabase.from('note_deletions').delete().eq('owner_id', ownerId).in('note_id', ids);
   if (error) throw error;
 }
 
@@ -149,18 +196,33 @@ export async function verifyPastedEmailSignInLink(value: string) {
   }
 }
 
-export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = []) {
+export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = [], restoredNoteIds: string[] = []) {
   if (!supabase) return;
   await deleteCloudNotes(ownerId, deletedNoteIds);
-  const [remoteNotes, remoteFolders] = await Promise.all([
+  await restoreCloudNoteDeletions(ownerId, restoredNoteIds);
+  const [remoteNotes, remoteFolders, remoteDeletions] = await Promise.all([
     supabase.from('notes').select('*').eq('owner_id', ownerId),
     supabase.from('folders').select('*').eq('owner_id', ownerId),
+    supabase.from('note_deletions').select('note_id').eq('owner_id', ownerId),
   ]);
   if (remoteNotes.error) throw remoteNotes.error;
   if (remoteFolders.error) throw remoteFolders.error;
+  if (remoteDeletions.error) throw remoteDeletions.error;
+
+  const deletedIds = new Set([
+    ...deletedNoteIds,
+    ...(remoteDeletions.data ?? []).map((row) => row.note_id as string),
+  ]);
+  // Sweep any stale cloud copies left behind by a client that synced before it
+  // learned about the shared tombstone.
+  const tombstonedRemoteIds = [...deletedIds].filter((id) => (remoteNotes.data ?? []).some((row) => row.id === id));
+  if (tombstonedRemoteIds.length) {
+    const { error } = await supabase.from('notes').delete().eq('owner_id', ownerId).in('id', tombstonedRemoteIds);
+    if (error) throw error;
+  }
 
   const toMs = (value: unknown) => typeof value === 'number' ? value : Date.parse(String(value ?? '')) || 0;
-  const noteMap = new Map(notes.map((note) => [note.id, note]));
+  const noteMap = new Map(notes.filter((note) => !deletedIds.has(note.id)).map((note) => [note.id, note]));
   const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
   for (const row of remoteFolders.data ?? []) {
     const local = folderMap.get(row.id);
@@ -168,7 +230,6 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
       folderMap.set(row.id, { id: row.id, title: row.title, color: row.color, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at) });
     }
   }
-  const deletedIds = new Set(deletedNoteIds);
   for (const row of remoteNotes.data ?? []) {
     if (deletedIds.has(row.id)) continue;
     const local = noteMap.get(row.id);
@@ -199,5 +260,5 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     })));
     if (error) throw error;
   }
-  return { notes: mergedNotes, folders: mergedFolders };
+  return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds] };
 }
