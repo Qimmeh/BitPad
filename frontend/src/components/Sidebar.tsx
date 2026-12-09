@@ -11,7 +11,7 @@ type NavId = 'home' | 'notes' | 'gallery' | 'settings' | 'account';
 const NAV: { id: NavId; label: string; icon: IconName }[] = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'notes', label: 'All Notes', icon: 'note' },
-  { id: 'gallery', label: 'Gallery', icon: 'grid' },
+  { id: 'gallery', label: 'Drawings', icon: 'grid' },
 ];
 
 export default function Sidebar({

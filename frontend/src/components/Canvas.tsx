@@ -1525,12 +1525,24 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     try {
       if (!file.name.toLowerCase().endsWith('.note')) {
         const { dataUrl, pageBackgrounds } = await importCourseFile(file);
-        const title = file.name.replace(/\.[^.]+$/, '') || 'Imported Course File';
-        const id = addNote({ title, folderId: activeNote?.folderId ?? null });
+        const fileTitle = file.name.replace(/\.[^.]+$/, '') || 'Imported Course File';
+        const isEmptyDraft = !!activeNote &&
+          Array.isArray(activeNote.strokes) && activeNote.strokes.length === 0 &&
+          !(Array.isArray(activeNote.texts) && activeNote.texts.length) &&
+          !(Array.isArray(activeNote.images) && activeNote.images.length) &&
+          !(Array.isArray(activeNote.pageBackgrounds) && activeNote.pageBackgrounds.length) &&
+          !activeNote.attachment;
+        // Reuse an empty note the user just opened; creating a second note here
+        // left an orphaned "Untitled Note" beside every imported PDF.
+        const id = isEmptyDraft ? activeNote.id : addNote({ title: fileTitle, folderId: activeNote?.folderId ?? null });
+        const title = isEmptyDraft && activeNote.title !== 'Untitled Note' ? activeNote.title : fileTitle;
         const attachment = { name: file.name, type: file.type || 'application/octet-stream', dataUrl };
-        updateNote(id, { attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
-        const createdAt = Date.now();
-        await db.saveNote({ id, title, strokes: [], folderId: activeNote?.folderId ?? null, createdAt, updatedAt: createdAt, pageCount: pageBackgrounds.length, pageBackgrounds, attachment });
+        updateNote(id, { title, attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
+        // updateNote writes the full note (including any existing content) to
+        // local storage. Await a final write so a brand-new draft cannot race
+        // the initial createNote metadata write.
+        const importedNote = useAppStore.getState().notes.find((note) => note.id === id);
+        if (importedNote) await db.saveNote({ ...importedNote, title, attachment, pageBackgrounds, pageCount: pageBackgrounds.length });
         setOpenPopover(null);
         showToast(`Imported "${file.name}"`);
         return;
