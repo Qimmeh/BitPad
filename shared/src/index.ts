@@ -57,6 +57,8 @@ export type Note = {
   pageBackgrounds?: string[];
   images?: NoteImage[];
   viewport?: { scrollLeft: number; scrollTop: number; zoom: number };
+  /** Server sync baseline used to detect concurrent edits; safe to persist locally. */
+  syncState?: { revision: number; contentHash: string };
 };
 
 /* A4 page geometry at 96 CSS px per inch (210 × 297 mm). The canvas is laid

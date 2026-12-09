@@ -177,7 +177,9 @@ export default function App() {
               pageCount: full.pageCount,
               attachment: full.attachment,
               pageBackgrounds: full.pageBackgrounds,
+              images: full.images,
               viewport: full.viewport,
+              syncState: full.syncState,
             });
             initHistory(full.strokes ?? []);
           }
@@ -202,6 +204,7 @@ export default function App() {
     if (!initialized || !supabase) return;
     let disposed = false;
     let currentOwnerId: string | null = null;
+    let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
     let storeTimer: ReturnType<typeof setTimeout> | null = null;
     let aiSettingsTimer: ReturnType<typeof setTimeout> | null = null;
     let aiSettingsSaveInFlight = false;
@@ -236,11 +239,15 @@ export default function App() {
         localStorage.setItem(ownerKey, ownerId);
         const [noteRows, folderRows] = await Promise.all([db.listNotes(), db.listFolders()]);
         const persistedNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
-        const persistedIds = new Set(persistedNotes.map((note) => note.id));
         // Include a freshly restored or created note even if its IndexedDB write
         // has not committed yet; otherwise an in-flight sync can drop it again.
-        const pendingLocalNotes = useAppStore.getState().notes.filter((note) => !persistedIds.has(note.id));
-        const localNotes = [...persistedNotes, ...pendingLocalNotes];
+        const inMemoryNotes = new Map(useAppStore.getState().notes.map((note) => [note.id, note]));
+        const freshestPersistedNotes = persistedNotes.map((note) => {
+          const inMemory = inMemoryNotes.get(note.id);
+          inMemoryNotes.delete(note.id);
+          return inMemory && inMemory.updatedAt >= note.updatedAt ? inMemory : note;
+        });
+        const localNotes = [...freshestPersistedNotes, ...inMemoryNotes.values()];
         const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
         const deletedAtSyncStart = getDeletedNoteIds();
         const restoredAtSyncStart = getRestoredNoteIds();
@@ -273,6 +280,10 @@ export default function App() {
           clearRestoredNotes(restoredAtSyncStart);
         }
         setNoteSaveStatus('synced');
+        if (merged.conflicts.length) {
+          setAppZoomNotice(`${merged.conflicts.length} conflicting edit${merged.conflicts.length === 1 ? '' : 's'} saved as copies`);
+          window.setTimeout(() => setAppZoomNotice((message) => message?.includes('conflicting edit') ? null : message), 6000);
+        }
       } catch (error) {
         console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
         setNoteSaveStatus('sync-error');
@@ -287,6 +298,19 @@ export default function App() {
     };
     const schedule = (id: string) => {
       if (currentOwnerId !== id) aiSettingsOwnerId = null;
+      if (currentOwnerId !== id) {
+        if (realtimeChannel) void supabase!.removeChannel(realtimeChannel);
+        realtimeChannel = supabase!.channel(`workspace-sync-${id}`)
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'notes', filter: `owner_id=eq.${id}` }, () => {
+            if (currentOwnerId === id) void sync(id);
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'note_deletions', filter: `owner_id=eq.${id}` }, () => {
+            if (currentOwnerId === id) void sync(id);
+          })
+          .subscribe((status) => {
+            if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('[bitpad] Realtime sync unavailable; retrying on reconnect or refresh.');
+          });
+      }
       currentOwnerId = id;
       void sync(id);
     };
@@ -337,6 +361,7 @@ export default function App() {
       storeTimer = setTimeout(() => { if (currentOwnerId) void sync(currentOwnerId); }, 900);
     });
     const refresh = async () => {
+      if (document.visibilityState === 'hidden') return;
       const { data } = await supabase!.auth.getUser();
       if (data.user) {
         if (!aiSettingsTimer && !aiSettingsSaveInFlight) aiSettingsOwnerId = null;
@@ -345,15 +370,22 @@ export default function App() {
     };
     window.addEventListener('online', refresh);
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const retryTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && currentOwnerId) void sync(currentOwnerId);
+    }, 30000);
     return () => {
       disposed = true;
       if (storeTimer) clearTimeout(storeTimer);
       if (aiSettingsTimer) clearTimeout(aiSettingsTimer);
       unsubscribeStore();
       auth.subscription.unsubscribe();
+      if (realtimeChannel) void supabase!.removeChannel(realtimeChannel);
       window.removeEventListener(AI_SETTINGS_CHANGED_EVENT, handleAiSettingsChange);
       window.removeEventListener('online', refresh);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(retryTimer);
     };
   }, [initialized, setNotes, setFolders]);
 

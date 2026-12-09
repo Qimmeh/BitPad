@@ -196,6 +196,26 @@ export async function verifyPastedEmailSignInLink(value: string) {
   }
 }
 
+const noteContent = (note: Note) => ({
+  title: note.title, strokes: note.strokes ?? [], texts: note.texts ?? [], folderId: note.folderId ?? null,
+  paperStyle: note.paperStyle ?? null, pageCount: note.pageCount ?? null,
+  pageBackgrounds: note.pageBackgrounds ?? null, attachment: note.attachment ?? null, images: note.images ?? null,
+});
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+async function hashNote(note: Note): Promise<string> {
+  const bytes = new TextEncoder().encode(stableJson(noteContent(note)));
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('');
+}
+
 export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = [], restoredNoteIds: string[] = []) {
   if (!supabase) return;
   await deleteCloudNotes(ownerId, deletedNoteIds);
@@ -222,7 +242,8 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
   }
 
   const toMs = (value: unknown) => typeof value === 'number' ? value : Date.parse(String(value ?? '')) || 0;
-  const noteMap = new Map(notes.filter((note) => !deletedIds.has(note.id)).map((note) => [note.id, note]));
+  const remoteById = new Map((remoteNotes.data ?? []).map((row) => [row.id as string, row]));
+  const noteMap = new Map<string, Note>();
   const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
   for (const row of remoteFolders.data ?? []) {
     const local = folderMap.get(row.id);
@@ -230,17 +251,84 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
       folderMap.set(row.id, { id: row.id, title: row.title, color: row.color, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at) });
     }
   }
-  for (const row of remoteNotes.data ?? []) {
-    if (deletedIds.has(row.id)) continue;
-    const local = noteMap.get(row.id);
-    if (!local || toMs(row.updated_at) > (local.updatedAt ?? local.createdAt)) {
-      noteMap.set(row.id, {
-        id: row.id, title: row.title, strokes: row.strokes ?? [], texts: row.texts ?? [],
-        folderId: row.folder_id ?? null, paperStyle: row.paper_style ?? undefined,
-        pageCount: row.page_count ?? undefined, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at),
-        pageBackgrounds: row.page_backgrounds ?? undefined, attachment: row.attachment ?? undefined,
-      });
+  const fromRow = (row: any): Note => ({
+    id: row.id, title: row.title, strokes: row.strokes ?? [], texts: row.texts ?? [],
+    folderId: row.folder_id ?? null, paperStyle: row.paper_style ?? undefined,
+    pageCount: row.page_count ?? undefined, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at),
+    pageBackgrounds: row.page_backgrounds ?? undefined, attachment: row.attachment ?? undefined,
+    images: row.images ?? undefined,
+    syncState: { revision: Number(row.revision ?? 1), contentHash: String(row.content_hash ?? '') },
+  });
+  const toRow = (note: Note, contentHash: string) => ({
+    id: note.id, owner_id: ownerId, title: note.title, strokes: note.strokes ?? [], texts: note.texts ?? [],
+    folder_id: note.folderId ?? null, paper_style: note.paperStyle ?? null, page_count: note.pageCount ?? null,
+    page_backgrounds: note.pageBackgrounds ?? null, attachment: note.attachment ?? null, images: note.images ?? null,
+    content_hash: contentHash, created_at: new Date(note.createdAt).toISOString(),
+  });
+  const conflicts: Note[] = [];
+  const saveConflictCopy = async (source: Note) => {
+    const copy: Note = { ...source, id: crypto.randomUUID(), title: `${source.title} (Conflict copy)`, syncState: undefined };
+    const contentHash = await hashNote(copy);
+    const { data, error } = await supabase!.from('notes').insert(toRow(copy, contentHash)).select('*').single();
+    if (error) throw error;
+    const saved = fromRow(data);
+    conflicts.push(saved);
+    noteMap.set(saved.id, saved);
+  };
+
+  for (const local of notes) {
+    if (deletedIds.has(local.id)) continue;
+    const localHash = await hashNote(local);
+    const remote = remoteById.get(local.id);
+    if (!remote) {
+      const { data, error } = await supabase.from('notes').insert(toRow(local, localHash)).select('*').single();
+      if (error) throw error;
+      noteMap.set(local.id, fromRow(data));
+      continue;
     }
+
+    const cloud = fromRow(remote);
+    const remoteHash = cloud.syncState?.contentHash || await hashNote(cloud);
+    cloud.syncState = { revision: cloud.syncState!.revision, contentHash: remoteHash };
+    const baseline = local.syncState;
+    if (!baseline) {
+      if (localHash === remoteHash) noteMap.set(local.id, cloud);
+      else {
+        // A pre-revision client has no trustworthy baseline. Preserve both copies.
+        noteMap.set(local.id, cloud);
+        await saveConflictCopy(local);
+      }
+      continue;
+    }
+
+    const localChanged = localHash !== baseline.contentHash;
+    const remoteChanged = cloud.syncState!.revision !== baseline.revision || remoteHash !== baseline.contentHash;
+    if (localChanged && remoteChanged && localHash !== remoteHash) {
+      noteMap.set(local.id, cloud);
+      await saveConflictCopy(local);
+    } else if (!localChanged) {
+      noteMap.set(local.id, cloud);
+    } else if (localHash === remoteHash) {
+      noteMap.set(local.id, cloud);
+    } else {
+      const { data, error } = await supabase.from('notes').update({
+        title: local.title, strokes: local.strokes ?? [], texts: local.texts ?? [], folder_id: local.folderId ?? null,
+        paper_style: local.paperStyle ?? null,
+        page_count: local.pageCount ?? null, page_backgrounds: local.pageBackgrounds ?? null,
+        attachment: local.attachment ?? null, images: local.images ?? null, content_hash: localHash,
+      }).eq('owner_id', ownerId).eq('id', local.id).eq('revision', baseline.revision).select('*').maybeSingle();
+      if (error) throw error;
+      if (data) {
+        noteMap.set(local.id, fromRow(data));
+      } else {
+        // Another device committed between our read and write. Keep our edit.
+        noteMap.set(local.id, cloud);
+        await saveConflictCopy(local);
+      }
+    }
+  }
+  for (const row of remoteNotes.data ?? []) {
+    if (!deletedIds.has(row.id) && !noteMap.has(row.id)) noteMap.set(row.id, fromRow(row));
   }
   const mergedNotes = [...noteMap.values()];
   const mergedFolders = [...folderMap.values()];
@@ -251,14 +339,5 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     })));
     if (error) throw error;
   }
-  if (mergedNotes.length) {
-    const { error } = await supabase.from('notes').upsert(mergedNotes.map((n) => ({
-      id: n.id, owner_id: ownerId, title: n.title, strokes: n.strokes ?? [], texts: n.texts ?? [],
-      folder_id: n.folderId ?? null, paper_style: n.paperStyle ?? null, page_count: n.pageCount ?? null,
-      page_backgrounds: n.pageBackgrounds ?? null, attachment: n.attachment ?? null,
-      created_at: new Date(n.createdAt).toISOString(), updated_at: new Date(n.updatedAt).toISOString(),
-    })));
-    if (error) throw error;
-  }
-  return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds] };
+  return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds], conflicts };
 }

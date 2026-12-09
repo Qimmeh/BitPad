@@ -38,6 +38,9 @@ create table if not exists public.notes (
   page_count integer,
   page_backgrounds jsonb,
   attachment jsonb,
+  images jsonb,
+  revision bigint not null default 1,
+  content_hash text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (owner_id, id)
@@ -55,6 +58,36 @@ create table if not exists public.note_deletions (
 -- Keep existing workspaces compatible with imported course documents.
 alter table public.notes add column if not exists page_backgrounds jsonb;
 alter table public.notes add column if not exists attachment jsonb;
+alter table public.notes add column if not exists images jsonb;
+alter table public.notes add column if not exists revision bigint not null default 1;
+alter table public.notes add column if not exists content_hash text;
+
+-- The database clock and revision are authoritative; browser clocks can differ.
+create or replace function public.bump_note_sync_revision()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.updated_at := clock_timestamp();
+  if tg_op = 'UPDATE' then
+    new.revision := old.revision + 1;
+  else
+    new.revision := greatest(coalesce(new.revision, 1), 1);
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists notes_sync_revision on public.notes;
+create trigger notes_sync_revision before insert or update on public.notes
+for each row execute function public.bump_note_sync_revision();
+
+-- Enable owner-filtered Postgres Changes for cross-device refresh.
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='notes') then
+    alter publication supabase_realtime add table public.notes;
+  end if;
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='note_deletions') then
+    alter publication supabase_realtime add table public.note_deletions;
+  end if;
+end $$;
 
 alter table public.notes enable row level security;
 alter table public.folders enable row level security;
