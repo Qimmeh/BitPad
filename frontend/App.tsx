@@ -11,7 +11,7 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
 import SettingsPage, { AccountPage } from '@/components/SettingsPage';
 import type { Folder, Note, PaperStyle } from '@/types';
-import { supabase, syncWorkspace } from '@/lib/supabase';
+import { clearDeletedNotes, deleteCloudNotes, getDeletedNoteIds, supabase, syncWorkspace } from '@/lib/supabase';
 import { getAppZoomMultiplier } from '@/lib/appZoom';
 import { AI_SETTINGS_CHANGED_EVENT, saveAiSettingsToCloud, setAiSettingsSyncStatus, syncAiSettingsFromCloud, type AiSettings } from '@/lib/ai-settings';
 
@@ -177,8 +177,13 @@ export default function App() {
     let aiSettingsTimer: ReturnType<typeof setTimeout> | null = null;
     let aiSettingsSaveInFlight = false;
     let aiSettingsOwnerId: string | null = null;
+    let syncRequestedWhileBusy = false;
     const sync = async (ownerId: string) => {
-      if (disposed || cloudSyncing.current || !navigator.onLine) return;
+      if (disposed || !navigator.onLine) return;
+      if (cloudSyncing.current) {
+        syncRequestedWhileBusy = true;
+        return;
+      }
       cloudSyncing.current = true;
       try {
         if (aiSettingsOwnerId !== ownerId) {
@@ -201,20 +206,42 @@ export default function App() {
         const [noteRows, folderRows] = await Promise.all([db.listNotes(), db.listFolders()]);
         const localNotes = (await Promise.all(noteRows.map((row) => db.getNote(row.id)))).filter((n): n is Note => !!n);
         const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
-        const merged = await syncWorkspace(ownerId, localNotes, localFolders);
+        const deletedAtSyncStart = getDeletedNoteIds();
+        const merged = await syncWorkspace(ownerId, localNotes, localFolders, deletedAtSyncStart);
         if (!merged || disposed) return;
+        // A deletion can happen while the initial cloud read is in flight. Sweep
+        // tombstones again before applying the merge so that stale cloud rows
+        // cannot put a just-deleted note back into local state.
+        const deletedBeforeApply = getDeletedNoteIds();
+        await deleteCloudNotes(ownerId, deletedBeforeApply);
+        const deletedSet = new Set(deletedBeforeApply);
+        const mergedNotes = merged.notes.filter((note) => !deletedSet.has(note.id));
         await Promise.all([
-          ...merged.notes.map((note) => db.saveNote(note)),
+          ...mergedNotes.map((note) => db.saveNote(note)),
+          ...deletedBeforeApply.map((id) => db.deleteNote(id)),
           ...merged.folders.map((folder) => db.saveFolder(folder)),
         ]);
         if (!disposed) {
-          setNotes(merged.notes);
+          let deletedAtApply = getDeletedNoteIds();
+          if (deletedAtApply.some((id) => !deletedSet.has(id))) {
+            await deleteCloudNotes(ownerId, deletedAtApply);
+            await Promise.all(deletedAtApply.map((id) => db.deleteNote(id)));
+            deletedAtApply = getDeletedNoteIds();
+          }
+          const deletedAtApplySet = new Set(deletedAtApply);
+          setNotes(mergedNotes.filter((note) => !deletedAtApplySet.has(note.id)));
           setFolders(merged.folders);
+          clearDeletedNotes(deletedAtApply);
         }
       } catch (error) {
         console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
       } finally {
         cloudSyncing.current = false;
+        if (syncRequestedWhileBusy && currentOwnerId && !disposed) {
+          syncRequestedWhileBusy = false;
+          const nextOwnerId = currentOwnerId;
+          setTimeout(() => { void sync(nextOwnerId); }, 0);
+        }
       }
     };
     const schedule = (id: string) => {
@@ -255,12 +282,16 @@ export default function App() {
     };
     window.addEventListener(AI_SETTINGS_CHANGED_EVENT, handleAiSettingsChange);
     const unsubscribeStore = useAppStore.subscribe((state, previous) => {
-      if (!currentOwnerId || cloudSyncing.current) return;
+      if (!currentOwnerId) return;
       const signature = (s: typeof state) => [
         ...s.notes.map((n) => `${n.id}:${n.updatedAt}`),
         ...s.folders.map((f) => `${f.id}:${f.updatedAt}`),
       ].join('|');
       if (signature(state) === signature(previous)) return;
+      if (cloudSyncing.current) {
+        if (getDeletedNoteIds().length) syncRequestedWhileBusy = true;
+        return;
+      }
       if (storeTimer) clearTimeout(storeTimer);
       storeTimer = setTimeout(() => { if (currentOwnerId) void sync(currentOwnerId); }, 900);
     });

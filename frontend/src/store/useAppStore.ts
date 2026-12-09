@@ -8,6 +8,7 @@ import { create } from 'zustand';
 import type { Folder, Note, PaperStyle, ShapeKind, Stroke, ToolId } from '@/types';
 import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
+import { rememberDeletedNote } from '@/lib/supabase';
 
 const SCANLINES_KEY = 'bitpad.scanlines';
 const PEN_MODE_KEY = 'bitpad.penMode';
@@ -297,6 +298,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteNote: (id) => {
+    rememberDeletedNote(id);
     set((state) => {
       const notes = state.notes.filter((n) => n.id !== id);
       return {

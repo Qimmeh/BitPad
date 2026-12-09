@@ -71,12 +71,15 @@ html, body, #root {
   -webkit-app-region: no-drag;
 }
 
-/* Shell layout — TitleBar + Body fit strictly inside 100vh */
+/* Keep the app shell aligned with the live browser viewport, including iPad
+   standalone web apps where the legacy 100% height can stop short. */
 .app-shell {
   display: flex;
   flex-direction: column;
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
   overflow: hidden;
   background: var(--bg);
   padding-top: var(--safe-area-inset-top);

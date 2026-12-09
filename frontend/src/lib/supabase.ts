@@ -11,6 +11,43 @@ export const supabase = url && key ? createClient(url, key, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;
 
+const DELETED_NOTES_KEY = 'bitpads-deleted-notes-v1';
+
+export function getDeletedNoteIds(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(DELETED_NOTES_KEY) || '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberDeletedNote(id: string) {
+  try {
+    const deleted = new Set(getDeletedNoteIds());
+    deleted.add(id);
+    localStorage.setItem(DELETED_NOTES_KEY, JSON.stringify([...deleted]));
+  } catch (error) {
+    console.error('[bitpad] failed to persist note deletion for cloud sync:', error);
+  }
+}
+
+export function clearDeletedNotes(ids: string[]) {
+  if (!ids.length) return;
+  const removed = new Set(ids);
+  try {
+    localStorage.setItem(DELETED_NOTES_KEY, JSON.stringify(getDeletedNoteIds().filter((id) => !removed.has(id))));
+  } catch (error) {
+    console.error('[bitpad] failed to clear synced note deletions:', error);
+  }
+}
+
+export async function deleteCloudNotes(ownerId: string, ids: string[]) {
+  if (!supabase || !ids.length) return;
+  const { error } = await supabase.from('notes').delete().eq('owner_id', ownerId).in('id', ids);
+  if (error) throw error;
+}
+
 export async function loadAiChatHistory(ownerId: string, noteId: string): Promise<AiChatMessage[] | null> {
   if (!supabase) return null;
   const { data, error } = await supabase
@@ -112,8 +149,9 @@ export async function verifyPastedEmailSignInLink(value: string) {
   }
 }
 
-export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[]) {
+export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = []) {
   if (!supabase) return;
+  await deleteCloudNotes(ownerId, deletedNoteIds);
   const [remoteNotes, remoteFolders] = await Promise.all([
     supabase.from('notes').select('*').eq('owner_id', ownerId),
     supabase.from('folders').select('*').eq('owner_id', ownerId),
@@ -130,7 +168,9 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
       folderMap.set(row.id, { id: row.id, title: row.title, color: row.color, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at) });
     }
   }
+  const deletedIds = new Set(deletedNoteIds);
   for (const row of remoteNotes.data ?? []) {
+    if (deletedIds.has(row.id)) continue;
     const local = noteMap.get(row.id);
     if (!local || toMs(row.updated_at) > (local.updatedAt ?? local.createdAt)) {
       noteMap.set(row.id, {
