@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { requestEmailSignInLink, supabase, verifyPastedEmailSignInLink } from '@/lib/supabase';
+import { requestEmailSignInLink, signInWithGoogle, supabase, verifyPastedEmailSignInLink } from '@/lib/supabase';
 
 export default function AccountSettingsPanel() {
   const [user, setUser] = useState<User | null>(null);
@@ -26,6 +26,15 @@ export default function AccountSettingsPanel() {
     }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Could not send a sign-in link.'); }
     finally { setBusy(false); }
+  };
+
+  const signInWithGoogleAccount = async () => {
+    setBusy(true); setMessage('');
+    try { await signInWithGoogle(); }
+    catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not start Google sign-in.');
+      setBusy(false);
+    }
   };
 
   const signInWithPastedLink = async () => {
@@ -56,6 +65,8 @@ export default function AccountSettingsPanel() {
   </div>;
   }
   return <div style={{ display: 'grid', gap: 12 }}>
+    <button className="btn primary" disabled={busy} onClick={() => void signInWithGoogleAccount()}>{busy ? 'Opening Google…' : 'Continue with Google'}</button>
+    <div style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 11 }}>or use email</div>
     <div style={{ ...card, fontSize: 12, lineHeight: 1.6, color: 'var(--text-muted)' }}>We’ll email you a one-time sign-in link. Copy the link from the email without opening it, return here, and paste it below. Opening the link in Safari first uses it up. Your notes remain available locally, even offline.</div>
     <label style={{ fontSize: 12, fontWeight: 700 }}>Email<input className="input" style={field} type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
     {!sent ? <button className="btn primary" disabled={busy || !email.trim()} onClick={() => void sendLink()}>{busy ? 'Sending…' : 'Email me a sign-in link'}</button> : <>

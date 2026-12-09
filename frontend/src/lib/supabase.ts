@@ -54,6 +54,19 @@ export async function requestEmailSignInLink(email: string) {
   if (error) throw error;
 }
 
+export async function signInWithGoogle() {
+  if (!supabase) throw new Error('Account sync is not configured yet.');
+  const redirectTo = window.location.protocol === 'http:' || window.location.protocol === 'https:'
+    ? window.location.origin
+    : undefined;
+  if (!redirectTo) throw new Error('Google sign-in is available from the BitPads web app.');
+  const { error } = await supabase.auth.signInWithOAuth({
+    provider: 'google',
+    options: { redirectTo },
+  });
+  if (error) throw error;
+}
+
 export async function verifyPastedEmailSignInLink(value: string) {
   if (!supabase) throw new Error('Account sync is not configured yet.');
   if (value.length > 8192) throw new Error('That link is too long. Paste the sign-in link directly from the email.');
