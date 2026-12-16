@@ -58,6 +58,7 @@ export default function App() {
   const [previousView, setPreviousView] = useState<Exclude<View, 'canvas'>>('home');
   const [appZoomNotice, setAppZoomNotice] = useState<string | null>(null);
   const [noteSaveStatus, setNoteSaveStatus] = useState<NoteSaveStatus>('local');
+  const [noteSyncError, setNoteSyncError] = useState<string | null>(null);
   const [deletedNoteUndos, setDeletedNoteUndos] = useState<Note[]>([]);
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
@@ -359,12 +360,15 @@ export default function App() {
           clearRestoredNotes(restoredAtSyncStart);
         }
         setNoteSaveStatus('synced');
+        setNoteSyncError(null);
         if (merged.conflicts.length) {
           setAppZoomNotice(`${merged.conflicts.length} conflicting edit${merged.conflicts.length === 1 ? '' : 's'} saved as copies`);
           window.setTimeout(() => setAppZoomNotice((message) => message?.includes('conflicting edit') ? null : message), 6000);
         }
       } catch (error) {
         console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
+        const detail = error instanceof Error ? error.message : String(error);
+        setNoteSyncError(detail.slice(0, 500));
         setNoteSaveStatus('sync-error');
       } finally {
         cloudSyncing.current = false;
@@ -661,7 +665,7 @@ export default function App() {
 
           <main className="app-main">
             {isCanvas ? (
-              <Canvas onBack={exitCanvas} onOpenAccount={() => handleNav('account')} onDeleteNote={deleteNoteWithUndo} saveStatus={noteSaveStatus} />
+              <Canvas onBack={exitCanvas} onOpenAccount={() => handleNav('account')} onDeleteNote={deleteNoteWithUndo} saveStatus={noteSaveStatus} syncError={noteSyncError} />
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={(id) => void openNote(id)} onNewNote={() => newNote(null)} />
             ) : view === 'settings' ? (

@@ -86,7 +86,7 @@ function isNearlyStraight(points: PagePoint[]): boolean {
 
 type SaveStatus = 'saving' | 'local' | 'syncing' | 'synced' | 'offline' | 'save-error' | 'sync-error';
 
-export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus }: { onBack: () => void; onOpenAccount: () => void; onDeleteNote: (note: Note) => void; saveStatus: SaveStatus }) {
+export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus, syncError }: { onBack: () => void; onOpenAccount: () => void; onDeleteNote: (note: Note) => void; saveStatus: SaveStatus; syncError?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -1777,7 +1777,28 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             <Icon name="arrow-left" size={16} />
           </button>
 
-          <span
+          {saveStatus === 'sync-error' ? (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Copy sync error details"
+              title="Tap to copy sync details so you can share them for support"
+              onClick={() => {
+                const details = `BitPads cloud sync failed: ${syncError || 'No error details were returned.'}`;
+                if (navigator.clipboard?.writeText) {
+                  void navigator.clipboard.writeText(details).then(
+                    () => showToast('Sync details copied. Paste them into your support message.'),
+                    () => window.alert(details),
+                  );
+                } else {
+                  window.alert(details);
+                }
+              }}
+              style={{ padding: '0 6px', minHeight: 30, fontSize: 10, fontWeight: 700, color: 'var(--coral)' }}
+            >
+              Sync issue · tap for details
+            </button>
+          ) : <span
             role="status"
             aria-live="polite"
             title={{
@@ -1797,11 +1818,11 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
               padding: '0 5px',
               fontSize: 10,
               fontWeight: 700,
-              color: saveStatus === 'save-error' || saveStatus === 'sync-error' ? 'var(--coral)' : saveStatus === 'synced' ? 'var(--mint)' : 'var(--text-muted)',
+              color: saveStatus === 'save-error' ? 'var(--coral)' : saveStatus === 'synced' ? 'var(--mint)' : 'var(--text-muted)',
             }}
           >
             {{ saving: 'Saving…', local: 'Saved on iPad', syncing: 'Syncing…', synced: 'Synced', offline: 'Saved offline', 'save-error': 'Save failed', 'sync-error': 'Sync issue' }[saveStatus]}
-          </span>
+          </span>}
         </div>
 
         {/* Top-right: Undo · Redo · Share · More (⋯) · AI · Pages */}
