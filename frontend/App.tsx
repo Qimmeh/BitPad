@@ -203,36 +203,31 @@ export default function App() {
         }));
         setFolders(folderList);
 
-        const noteList: Note[] = noteRecords.map((r) => ({
-          id: r.id,
-          title: r.title,
-          strokes: [],
-          updatedAt: r.updatedAt,
-          createdAt: r.updatedAt,
-          folderId: r.folderId ?? null,
+        // Hydrate every note before cloud sync starts. Keeping empty metadata
+        // placeholders in the store made the sync snapshot prefer those
+        // placeholders over IndexedDB's full note bodies, which looked like
+        // edits and generated empty notes/conflict copies on every device.
+        const loadedNotes = await Promise.all(noteRecords.map(async (record) => {
+          const full = await db.getNote(record.id);
+          return full ?? {
+            id: record.id,
+            title: record.title,
+            strokes: [],
+            updatedAt: record.updatedAt,
+            createdAt: record.updatedAt,
+            folderId: record.folderId ?? null,
+          } satisfies Note;
         }));
+        if (!mounted) return;
+        const noteList: Note[] = loadedNotes;
         setNotes(noteList);
 
-        /* Warm up the most recent note's metadata & strokes in memory */
+        /* Activate the most recent note and restore its undo history. */
         const first = noteList[0];
         if (first) {
-          const full = await db.getNote(first.id);
-          if (full && mounted) {
-            setActiveNote(first.id);
-            setActiveFolder(first.folderId ?? null);
-            useAppStore.getState().updateNote(first.id, {
-              strokes: full.strokes ?? [],
-              texts: full.texts ?? [],
-              paperStyle: full.paperStyle,
-              pageCount: full.pageCount,
-              attachment: full.attachment,
-              pageBackgrounds: full.pageBackgrounds,
-              images: full.images,
-              viewport: full.viewport,
-              syncState: full.syncState,
-            });
-            initHistory(full.strokes ?? []);
-          }
+          setActiveNote(first.id);
+          setActiveFolder(first.folderId ?? null);
+          initHistory(first.strokes ?? []);
         }
       } catch (err) {
         console.error('[bitpad] init failed:', err);
