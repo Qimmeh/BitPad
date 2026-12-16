@@ -2044,13 +2044,19 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
                   event.currentTarget.setPointerCapture(event.pointerId);
                   return;
                 }
-                event.preventDefault();
+                // Let iPadOS long-press callouts through on finger input so
+                // users can invoke its native Paste action on the canvas.
+                if (event.pointerType !== 'touch') event.preventDefault();
                 startStroke(event);
               }}
               onPointerMove={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') moveStroke(event); }}
               onPointerUp={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onPointerCancel={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onContextMenu={(event) => {
+                // iPadOS uses a non-right-click context menu for its native
+                // Paste popover. Leave that menu alone; the window paste
+                // listener inserts the image when the user taps Paste.
+                if (event.button === 0) return;
                 event.preventDefault();
                 void pasteImageFromClipboard();
               }}
