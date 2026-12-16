@@ -1101,28 +1101,6 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
   }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
 
-  const pasteImageFromClipboard = useCallback(async () => {
-    if (!navigator.clipboard?.read) {
-      showToast('Clipboard access is unavailable here. Use Insert Image instead.');
-      return;
-    }
-    try {
-      const items = await navigator.clipboard.read();
-      for (const item of items) {
-        const type = item.types.find((value) => value.startsWith('image/'));
-        if (!type) continue;
-        const blob = await item.getType(type);
-        const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/svg+xml' ? 'svg' : 'jpg';
-        await addImageFile(new File([blob], `pasted-image.${extension}`, { type }));
-        return;
-      }
-      showToast('No image found on the clipboard. Copy an image first.');
-    } catch (error) {
-      console.error('[Canvas] clipboard image paste failed:', error);
-      showToast('Clipboard access was blocked. Use Insert Image instead.');
-    }
-  }, [addImageFile, showToast]);
-
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const target = event.target;
@@ -2285,13 +2263,6 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
               onPointerMove={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') moveStroke(event); }}
               onPointerUp={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onPointerCancel={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
-              onContextMenu={(event) => {
-                // On iPadOS, reading the clipboard from this touch context
-                // gesture asks WebKit to show its native Paste callout. The
-                // clipboard read resolves after the user taps that callout.
-                event.preventDefault();
-                void pasteImageFromClipboard();
-              }}
               onMouseDown={(event) => {
                 if (isPinchingRef.current) return;
                 event.preventDefault();
