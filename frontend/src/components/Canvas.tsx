@@ -1101,6 +1101,34 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
   }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
 
+  const pasteImageFromClipboard = useCallback(async () => {
+    if (!navigator.clipboard?.read) {
+      showToast('Clipboard access is unavailable here. Use Import course file instead.');
+      return;
+    }
+    try {
+      // Call read() directly from the Paste image button's click handler. On
+      // iPadOS WebKit this user gesture opens its native Paste callout; the
+      // promise resolves only after the user accepts it.
+      const items = await navigator.clipboard.read();
+      for (const item of items) {
+        const type = item.types.find((value) => value.startsWith('image/'));
+        if (!type) continue;
+        const blob = await item.getType(type);
+        const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/svg+xml' ? 'svg' : 'jpg';
+        await addImageFile(new File([blob], `pasted-image.${extension}`, { type }));
+        setOpenPopover(null);
+        return;
+      }
+      showToast('No image found on the clipboard. Copy an image first.');
+    } catch (error) {
+      // iPadOS rejects the read when the user dismisses the native Paste UI.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      console.error('[Canvas] clipboard image paste failed:', error);
+      showToast('Clipboard access was blocked. Try Paste image again or import the image.');
+    }
+  }, [addImageFile, showToast]);
+
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
       const target = event.target;
@@ -2124,6 +2152,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             scanlines={scanlines}
             penMode={penMode}
             onTogglePenMode={() => setPenMode(!penMode)}
+            onPasteImage={() => void pasteImageFromClipboard()}
             onRename={(title) => updateNote(activeNote.id, { title })}
             onMoveFolder={(folderId) => moveNoteToFolder(activeNote.id, folderId)}
             onChangePaper={(style) => {

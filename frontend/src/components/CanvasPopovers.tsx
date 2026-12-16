@@ -93,6 +93,7 @@ export function MoreOptionsPopover({
   onChangePaperTheme,
   onToggleScanlines,
   onTogglePenMode,
+  onPasteImage,
   onImportNoteFile,
   onExportNote,
   onClearAll,
@@ -110,6 +111,7 @@ export function MoreOptionsPopover({
   onChangePaperTheme: (theme: PaperTheme) => void;
   onToggleScanlines: () => void;
   onTogglePenMode: () => void;
+  onPasteImage: () => void;
   onImportNoteFile: () => void;
   onExportNote: () => void;
   onClearAll: () => void;
@@ -253,6 +255,10 @@ export function MoreOptionsPopover({
 
       {/* Imports, exports & settings */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <button className="menu-item" onClick={onPasteImage}>
+          <Icon name="image" size={16} color="var(--mint)" />
+          <span>Paste image from clipboard</span>
+        </button>
         <button className="menu-item" onClick={onImportNoteFile}>
           <Icon name="upload" size={16} color="var(--cyan)" />
           <span>Import course file (PDF, image, document, .note)</span>
