@@ -2286,10 +2286,9 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
               onPointerUp={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onPointerCancel={(event) => { if (!isPinchingRef.current && event.pointerType !== 'mouse') endStroke(); }}
               onContextMenu={(event) => {
-                // iPadOS uses a non-right-click context menu for its native
-                // Paste popover. Leave that menu alone; the window paste
-                // listener inserts the image when the user taps Paste.
-                if (event.button === 0) return;
+                // On iPadOS, reading the clipboard from this touch context
+                // gesture asks WebKit to show its native Paste callout. The
+                // clipboard read resolves after the user taps that callout.
                 event.preventDefault();
                 void pasteImageFromClipboard();
               }}

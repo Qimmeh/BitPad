@@ -339,7 +339,7 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
       return;
     }
     const contentHash = await hashNote(copy);
-    const { data, error } = await supabase!.from('notes').upsert(toRow(copy, contentHash), { onConflict: 'id' }).select('*').single();
+    const { data, error } = await supabase!.from('notes').upsert(toRow(copy, contentHash), { onConflict: 'owner_id,id' }).select('*').single();
     if (error) throw error;
     const saved = fromRow(data);
     conflicts.push(saved);
