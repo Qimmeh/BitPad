@@ -94,7 +94,7 @@ function lsWrite(key: string, value: unknown): void {
 
 function openBrowserDb(): Promise<IDBDatabase> {
   if (browserDbPromise) return browserDbPromise;
-  browserDbPromise = new Promise((resolve, reject) => {
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
     const request = window.indexedDB.open(BROWSER_DB_NAME, BROWSER_DB_VERSION);
     request.onupgradeneeded = () => {
       const database = request.result;
@@ -112,7 +112,8 @@ function openBrowserDb(): Promise<IDBDatabase> {
     browserDbPromise = null;
     throw error;
   });
-  return browserDbPromise;
+  browserDbPromise = pending;
+  return pending;
 }
 
 function idbRequest<T>(request: IDBRequest<T>): Promise<T> {

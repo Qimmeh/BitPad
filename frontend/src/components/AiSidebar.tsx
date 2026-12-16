@@ -146,7 +146,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
         body: JSON.stringify({
           model: settings.model.trim(),
           messages: [
-            { role: 'system', content: 'You are BitPads AI, a helpful study assistant. Answer clearly and concisely using readable Markdown: headings, short paragraphs, numbered or bulleted lists, and fenced code where useful. Write math in simple readable notation or LaTeX delimiters. For charts based on data in the note, emit a ```chart fenced block containing valid JSON with title, labels (string array), and values (number array); never invent data. The attached image is the current canvas view; describe only what is visible and say when handwriting is unclear.' },
+            { role: 'system', content: 'You are BitPads AI, a helpful study assistant. Answer clearly and concisely in readable Markdown: headings, short paragraphs, numbered or bulleted lists. Keep calculations and matrix answers easy to read; write matrices as Markdown tables or plain text rows, and never output raw LaTeX commands such as \\beginmatrix, \\endmatrix, or alignment markers like &. Use simple notation such as [1, 2; 3, 4] for matrices. For charts based on note data, emit a ```chart fenced block containing valid JSON with title, labels (string array), and values (number array); never invent data. The attached image is the current canvas view; describe only what is visible and say when handwriting is unclear.' },
             ...nextMessages.slice(-12, -1),
             { role: 'user', content: userContent },
           ],
@@ -187,7 +187,7 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
 
       <div style={{ padding: 12, borderBottom: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
         <div style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.6 }}>Quick actions</div>
-        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy || loading || chatHistoryLoading || !user} onClick={() => void ask(action.prompt)} style={{ justifyContent: 'flex-start', padding: '7px 9px', fontSize: 11, textAlign: 'left' }}>{action.label}</button>)}
+        {actions.map((action, index) => <button key={`${action.label}-${index}`} className="btn secondary" disabled={busy || loading || chatHistoryLoading || !user} title={!user ? 'Sign in to use AI' : undefined} onClick={() => void ask(action.prompt)} style={{ minHeight: 40, justifyContent: 'flex-start', padding: '8px 10px', fontSize: 12, textAlign: 'left', borderBottomWidth: 1, background: 'rgba(168, 85, 247, 0.10)', borderColor: 'rgba(168, 85, 247, 0.3)' }}>{action.label}</button>)}
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -195,14 +195,14 @@ export default function AiSidebar({ note, currentPage, getCanvasDataUrl, onClose
         {configured && !user && !loading && <div style={{ margin: 'auto 0', padding: 14, borderRadius: 10, background: 'var(--surface)', border: '1px solid var(--border)', textAlign: 'center' }}><div style={{ fontWeight: 800, fontSize: 13 }}>Sign in to use AI</div><div style={{ margin: '7px 0 12px', color: 'var(--text-muted)', fontSize: 11, lineHeight: 1.5 }}>Your AI key and model are only available while you’re signed in.</div><button className="btn primary" onClick={onOpenAccount}>Go to account</button></div>}
         {chatHistoryLoading && <div role="status" style={{ margin: 'auto 0', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center' }}>Loading chat history…</div>}
         {!messages.length && user && configured && <div style={{ margin: 'auto 0', padding: '16px 10px', color: 'var(--text-muted)', fontSize: 12, textAlign: 'center', lineHeight: 1.6 }}>Ask a question about your note or choose a quick action above.</div>}
-        {messages.map((message, index) => <div key={index} className="ai-message" style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.5, fontSize: 12, padding: '9px 10px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.18)' : 'var(--surface)', border: '1px solid var(--border)', userSelect: 'text', WebkitUserSelect: 'text' }}>{message.role === 'user' ? message.content : <AiMessage content={message.content} role={message.role} />}</div>)}
+        {messages.map((message, index) => <div key={index} className="ai-message" style={{ alignSelf: message.role === 'user' ? 'flex-end' : 'stretch', maxWidth: '96%', whiteSpace: 'pre-wrap', lineHeight: 1.65, fontSize: 14, padding: '12px 13px', borderRadius: 10, background: message.role === 'user' ? 'rgba(168,85,247,.14)' : 'var(--surface)', border: '1px solid rgba(148,163,184,.16)', userSelect: 'text', WebkitUserSelect: 'text' }}>{message.role === 'user' ? message.content : <AiMessage content={message.content} role={message.role} />}</div>)}
         {busy && <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>Thinking…</div>}
         {error && <div role="alert" style={{ color: 'var(--coral)', fontSize: 11, lineHeight: 1.5 }}>{error}</div>}
       </div>
 
-      <form onSubmit={submit} style={{ padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7 }}>
-        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={!user || loading || chatHistoryLoading || !configured} placeholder={!configured ? 'AI account unavailable' : !user ? 'Sign in to use AI' : chatHistoryLoading ? 'Loading chat history…' : 'Ask about this note…'} style={{ resize: 'vertical', padding: '8px 10px', fontSize: 12 }} />
-        <button className="btn primary" type="submit" disabled={busy || !prompt.trim() || !user || loading || chatHistoryLoading || !configured} style={{ justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
+      <form onSubmit={submit} style={{ flexShrink: 0, padding: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 7, background: 'var(--bg-elevated)' }}>
+        <textarea className="input" rows={3} value={prompt} onChange={(event) => setPrompt(event.target.value)} disabled={!user || loading || chatHistoryLoading || !configured} placeholder={!configured ? 'AI unavailable — check account settings' : !user ? 'Sign in to ask about this note' : chatHistoryLoading ? 'Loading chat history…' : 'Ask about this note…'} style={{ flexShrink: 0, minHeight: 84, resize: 'vertical', padding: '10px 12px', fontSize: 14, borderColor: 'rgba(148,163,184,.28)' }} />
+        <button className="btn primary" type="submit" disabled={busy || !prompt.trim() || !user || loading || chatHistoryLoading || !configured} style={{ minHeight: 44, justifyContent: 'center' }}>{busy ? 'Thinking…' : 'Send'}</button>
       </form>
 
       {showSettings && <div onClick={() => { setShowSettings(false); setSettings(readAiSettings()); }} style={{ position: 'fixed', inset: 0, zIndex: 180, background: 'rgba(8,12,22,.72)', display: 'grid', placeItems: 'center', padding: 20 }}>

@@ -8,7 +8,7 @@ import { create } from 'zustand';
 import type { Folder, Note, PaperStyle, ShapeKind, Stroke, ToolId } from '@/types';
 import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
-import { rememberDeletedNote, rememberRestoredNote } from '@/lib/supabase';
+import { rememberDeletedFolder, rememberDeletedNote, rememberRestoredNote } from '@/lib/supabase';
 
 const SCANLINES_KEY = 'bitpad.scanlines';
 const PEN_MODE_KEY = 'bitpad.penMode';
@@ -67,6 +67,7 @@ interface AppState {
 
   /* Canvas UI */
   tool: ToolId;
+  toolCustomizations: Partial<Record<ToolId, { color: string; width: number; style: 'uniform' | 'pressure' | 'dashed' | 'dotted' }>>;
   shapeKind: ShapeKind;
   penColor: string;
   penWidth: number;
@@ -143,6 +144,13 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeFolderId: null,
   isLoading: true,
   tool: 'pen',
+  toolCustomizations: {
+    pen: { color: '#FFFFFF', width: 6, style: 'uniform' },
+    pencil: { color: '#FFFFFF', width: 3, style: 'uniform' },
+    highlighter: { color: '#FACC15', width: 8, style: 'uniform' },
+    eraser: { color: '#FFFFFF', width: 18, style: 'uniform' },
+    shapes: { color: '#FFFFFF', width: 4, style: 'uniform' },
+  },
   shapeKind: 'rect',
   penColor: '#FFFFFF',
   penWidth: 6,
@@ -323,6 +331,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   deleteFolder: (id) => {
+    rememberDeletedFolder(id);
     const unfiled: Note[] = [];
     set((state) => {
       const folders = state.folders.filter((f) => f.id !== id);
@@ -538,16 +547,30 @@ export const useAppStore = create<AppState>((set, get) => ({
     return true;
   },
 
-  setPen: (color, width) => set({ penColor: color, penWidth: width, isErasing: false }),
+  setPen: (color, width) => set((state) => ({
+    penColor: color,
+    penWidth: width,
+    isErasing: false,
+    toolCustomizations: { ...state.toolCustomizations, [state.tool]: { color, width, style: state.strokeStyle } },
+  })),
 
-  setStrokeStyle: (style) => set({ strokeStyle: style }),
+  setStrokeStyle: (style) => set((state) => ({
+    strokeStyle: style,
+    toolCustomizations: { ...state.toolCustomizations, [state.tool]: { color: state.penColor, width: state.penWidth, style } },
+  })),
 
-  setTool: (tool) =>
-    set({
+  setTool: (tool) => set((state) => {
+    const saved = { color: state.penColor, width: state.penWidth, style: state.strokeStyle };
+    const toolCustomizations = { ...state.toolCustomizations, [state.tool]: saved };
+    const next = toolCustomizations[tool];
+    return {
       tool,
+      toolCustomizations,
+      ...(next ? { penColor: next.color, penWidth: next.width, strokeStyle: next.style } : {}),
       isErasing: tool === 'eraser',
       selectedStrokeIds: [],
-    }),
+    };
+  }),
 
   setShapeKind: (shapeKind) => set({ shapeKind }),
 
@@ -561,12 +584,20 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   /* Wipe every note + folder from memory and persistence. */
   clearAllData: () => {
+    const current = get();
+    for (const note of current.notes) rememberDeletedNote(note.id);
+    for (const folder of current.folders) rememberDeletedFolder(folder.id);
     (async () => {
       try {
-        const notes = await db.listNotes();
-        for (const n of notes) await db.deleteNote(n.id);
-        const folders = await db.listFolders();
-        for (const f of folders) await db.deleteFolder(f.id);
+        const [notes, folders] = await Promise.all([db.listNotes(), db.listFolders()]);
+        for (const note of notes) {
+          rememberDeletedNote(note.id);
+          await db.deleteNote(note.id);
+        }
+        for (const folder of folders) {
+          rememberDeletedFolder(folder.id);
+          await db.deleteFolder(folder.id);
+        }
       } catch (err) {
         console.error('[bitpad] clearAllData persistence failed:', err);
       }

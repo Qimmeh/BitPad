@@ -91,7 +91,6 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
   const boxRef = useRef<HTMLDivElement>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
   const backgroundImagesRef = useRef(new Map<string, HTMLImageElement>());
   const [, setBackgroundRevision] = useState(0);
 
@@ -1168,7 +1167,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
 
       const width =
         tool === 'highlighter'
-          ? HIGHLIGHTER_WIDTH
+          ? Math.max(4, penWidth * (HIGHLIGHTER_WIDTH / 8))
           : tool === 'pencil'
             ? Math.max(1, penWidth * 0.65)
             : penWidth;
@@ -1388,6 +1387,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         erasedChangedRef.current = false;
       }
       draw();
+      useAppStore.getState().setTool('pen');
       return;
     }
 
@@ -1750,17 +1750,6 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         style={{ display: 'none' }}
         onChange={handleImportFile}
       />
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        style={{ display: 'none' }}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file) void addImageFile(file);
-          event.target.value = '';
-        }}
-      />
       {/* Main canvas area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, position: 'relative' }}>
         {/* Top-left: Back and image controls */}
@@ -1788,25 +1777,6 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             <Icon name="arrow-left" size={16} />
           </button>
 
-          <button
-            className="icon-btn"
-            title="Insert image · or paste an image with Ctrl+V"
-            aria-label="Insert image"
-            style={{ width: 30, height: 30, flexShrink: 0 }}
-            onClick={() => imageInputRef.current?.click()}
-          >
-            <Icon name="image" size={15} />
-          </button>
-          <button
-            className="icon-btn"
-            title="Remove selected image · Delete"
-            aria-label="Remove selected image"
-            disabled={!selectedImageId}
-            style={{ width: 30, height: 30, flexShrink: 0, opacity: selectedImageId ? 1 : 0.45 }}
-            onClick={deleteSelectedImage}
-          >
-            <Icon name="trash" size={15} />
-          </button>
           <span
             role="status"
             aria-live="polite"
@@ -2032,6 +2002,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             <canvas
               ref={canvasRef}
               className="no-drag"
+              title="Paste a copied image here with Ctrl+V, or touch and hold to open paste options."
               onPointerDown={(event) => {
                 if (event.pointerType === 'mouse') return;
                 if (event.pointerType === 'touch' && isPinchingRef.current) return;

@@ -22,7 +22,8 @@ function isImage(value: unknown): value is NoteImage {
   const image = value as Partial<NoteImage>;
   return typeof image.id === 'string' && typeof image.dataUrl === 'string' && image.dataUrl.length > 0 &&
     Number.isFinite(image.x) && Number.isFinite(image.y) &&
-    Number.isFinite(image.width) && image.width > 0 && Number.isFinite(image.height) && image.height > 0;
+    typeof image.width === 'number' && Number.isFinite(image.width) && image.width > 0 &&
+    typeof image.height === 'number' && Number.isFinite(image.height) && image.height > 0;
 }
 
 function isText(value: unknown): value is TextBox {

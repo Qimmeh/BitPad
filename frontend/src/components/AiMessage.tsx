@@ -2,11 +2,19 @@ import type { ReactNode } from 'react';
 
 function readableMath(value: string) {
   return value
+    .replace(/\\begin\{?([pbv]?matrix)\}?([\s\S]*?)\\end\{?\1\}?/g, (_all, _kind: string, body: string) => {
+      const rows = body.split(/\\\\|\n/).map((row: string) => row.replace(/&/g, ', ').replace(/\\hline/g, '').trim()).filter(Boolean);
+      return rows.length > 1 ? ` [${rows.join('; ')}] ` : ` [${(rows[0] || body).replace(/&/g, ', ').trim()}] `;
+    })
+    .replace(/\\beginmatrix([\s\S]*?)\\endmatrix/g, (_all, body: string) => ` [${body.replace(/&/g, ', ').replace(/\\\\/g, '; ').trim()}] `)
     .replace(/\\\(|\\\)|\\\[|\\\]/g, '')
     .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1 ÷ $2)')
     .replace(/\\binom\{([^{}]+)\}\{([^{}]+)\}/g, 'C($1, $2)')
     .replace(/\\times/g, '×').replace(/\\cdot/g, '·').replace(/\\div/g, '÷')
     .replace(/\\%/g, '%').replace(/\\text\{([^{}]+)\}/g, '$1')
+    .replace(/\\beginmatrix/g, 'Matrix: ').replace(/\\endmatrix/g, '')
+    .replace(/\\begin\{[pbv]?matrix\}/g, 'Matrix: ').replace(/\\end\{[pbv]?matrix\}/g, '')
+    .replace(/\\\\/g, '; ').replace(/&/g, ', ')
     .replace(/\$\$?|\\\[|\\\]/g, '').replace(/[{}]/g, '').replace(/\\/g, '')
     .replace(/\s+/g, ' ').trim();
 }

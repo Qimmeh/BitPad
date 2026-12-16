@@ -55,6 +55,14 @@ create table if not exists public.note_deletions (
   primary key (owner_id, note_id)
 );
 
+-- Folder tombstones prevent deleted folders from returning on another device.
+create table if not exists public.folder_deletions (
+  owner_id uuid not null references auth.users(id) on delete cascade,
+  folder_id text not null,
+  deleted_at timestamptz not null default now(),
+  primary key (owner_id, folder_id)
+);
+
 -- Keep existing workspaces compatible with imported course documents.
 alter table public.notes add column if not exists page_backgrounds jsonb;
 alter table public.notes add column if not exists attachment jsonb;
@@ -92,8 +100,9 @@ end $$;
 alter table public.notes enable row level security;
 alter table public.folders enable row level security;
 alter table public.note_deletions enable row level security;
+alter table public.folder_deletions enable row level security;
 revoke all on public.notes, public.folders, public.note_deletions from anon, public;
-grant select, insert, update, delete on public.notes, public.folders, public.note_deletions to authenticated;
+grant select, insert, update, delete on public.notes, public.folders, public.note_deletions, public.folder_deletions to authenticated;
 
 drop policy if exists "Users manage their own notes" on public.notes;
 create policy "Users manage their own notes" on public.notes
@@ -103,6 +112,12 @@ create policy "Users manage their own notes" on public.notes
 
 drop policy if exists "Users manage their own note deletions" on public.note_deletions;
 create policy "Users manage their own note deletions" on public.note_deletions
+  for all to authenticated
+  using ((select auth.uid()) = owner_id)
+  with check ((select auth.uid()) = owner_id);
+
+drop policy if exists "Users manage their own folder deletions" on public.folder_deletions;
+create policy "Users manage their own folder deletions" on public.folder_deletions
   for all to authenticated
   using ((select auth.uid()) = owner_id)
   with check ((select auth.uid()) = owner_id);
@@ -155,3 +170,4 @@ create policy "Users manage their own AI chat histories" on public.ai_chat_histo
 create index if not exists notes_owner_updated_idx on public.notes(owner_id, updated_at desc);
 create index if not exists folders_owner_updated_idx on public.folders(owner_id, updated_at desc);
 create index if not exists note_deletions_owner_deleted_idx on public.note_deletions(owner_id, deleted_at desc);
+create index if not exists folder_deletions_owner_deleted_idx on public.folder_deletions(owner_id, deleted_at desc);

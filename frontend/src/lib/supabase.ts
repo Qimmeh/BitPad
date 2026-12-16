@@ -13,6 +13,36 @@ export const supabase = url && key ? createClient(url, key, {
 
 const DELETED_NOTES_KEY = 'bitpads-deleted-notes-v1';
 const RESTORED_NOTES_KEY = 'bitpads-restored-notes-v1';
+const DELETED_FOLDERS_KEY = 'bitpads-deleted-folders-v1';
+
+export function getDeletedFolderIds(): string[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(DELETED_FOLDERS_KEY) || '[]');
+    return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function rememberDeletedFolder(id: string) {
+  try {
+    const deleted = new Set(getDeletedFolderIds());
+    deleted.add(id);
+    localStorage.setItem(DELETED_FOLDERS_KEY, JSON.stringify([...deleted]));
+  } catch (error) {
+    console.error('[bitpad] failed to persist folder deletion for cloud sync:', error);
+  }
+}
+
+export function clearDeletedFolders(ids: string[]) {
+  if (!ids.length) return;
+  const removed = new Set(ids);
+  try {
+    localStorage.setItem(DELETED_FOLDERS_KEY, JSON.stringify(getDeletedFolderIds().filter((id) => !removed.has(id))));
+  } catch (error) {
+    console.error('[bitpad] failed to clear synced folder deletions:', error);
+  }
+}
 
 export function getDeletedNoteIds(): string[] {
   try {
@@ -86,6 +116,17 @@ export async function deleteCloudNotes(ownerId: string, ids: string[]) {
   );
   if (tombstoneError) throw tombstoneError;
   const { error } = await supabase.from('notes').delete().eq('owner_id', ownerId).in('id', ids);
+  if (error) throw error;
+}
+
+export async function deleteCloudFolders(ownerId: string, ids: string[]) {
+  if (!supabase || !ids.length) return;
+  const { error: tombstoneError } = await supabase.from('folder_deletions').upsert(
+    ids.map((folder_id) => ({ owner_id: ownerId, folder_id, deleted_at: new Date().toISOString() })),
+    { onConflict: 'owner_id,folder_id' },
+  );
+  if (tombstoneError) throw tombstoneError;
+  const { error } = await supabase.from('folders').delete().eq('owner_id', ownerId).in('id', ids);
   if (error) throw error;
 }
 
@@ -216,22 +257,29 @@ async function hashNote(note: Note): Promise<string> {
   return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, '0')).join('');
 }
 
-export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = [], restoredNoteIds: string[] = []) {
+export async function syncWorkspace(ownerId: string, notes: Note[], folders: Folder[], deletedNoteIds: string[] = [], restoredNoteIds: string[] = [], deletedFolderIds: string[] = []) {
   if (!supabase) return;
   await deleteCloudNotes(ownerId, deletedNoteIds);
+  await deleteCloudFolders(ownerId, deletedFolderIds);
   await restoreCloudNoteDeletions(ownerId, restoredNoteIds);
-  const [remoteNotes, remoteFolders, remoteDeletions] = await Promise.all([
+  const [remoteNotes, remoteFolders, remoteDeletions, remoteFolderDeletions] = await Promise.all([
     supabase.from('notes').select('*').eq('owner_id', ownerId),
     supabase.from('folders').select('*').eq('owner_id', ownerId),
     supabase.from('note_deletions').select('note_id').eq('owner_id', ownerId),
+    supabase.from('folder_deletions').select('folder_id').eq('owner_id', ownerId),
   ]);
   if (remoteNotes.error) throw remoteNotes.error;
   if (remoteFolders.error) throw remoteFolders.error;
   if (remoteDeletions.error) throw remoteDeletions.error;
+  if (remoteFolderDeletions.error) throw remoteFolderDeletions.error;
 
   const deletedIds = new Set([
     ...deletedNoteIds,
     ...(remoteDeletions.data ?? []).map((row) => row.note_id as string),
+  ]);
+  const deletedFolders = new Set([
+    ...deletedFolderIds,
+    ...(remoteFolderDeletions.data ?? []).map((row) => row.folder_id as string),
   ]);
   // Sweep any stale cloud copies left behind by a client that synced before it
   // learned about the shared tombstone.
@@ -240,12 +288,18 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     const { error } = await supabase.from('notes').delete().eq('owner_id', ownerId).in('id', tombstonedRemoteIds);
     if (error) throw error;
   }
+  const tombstonedRemoteFolderIds = [...deletedFolders].filter((id) => (remoteFolders.data ?? []).some((row) => row.id === id));
+  if (tombstonedRemoteFolderIds.length) {
+    const { error } = await supabase.from('folders').delete().eq('owner_id', ownerId).in('id', tombstonedRemoteFolderIds);
+    if (error) throw error;
+  }
 
   const toMs = (value: unknown) => typeof value === 'number' ? value : Date.parse(String(value ?? '')) || 0;
   const remoteById = new Map((remoteNotes.data ?? []).map((row) => [row.id as string, row]));
   const noteMap = new Map<string, Note>();
-  const folderMap = new Map(folders.map((folder) => [folder.id, folder]));
+  const folderMap = new Map(folders.filter((folder) => !deletedFolders.has(folder.id)).map((folder) => [folder.id, folder]));
   for (const row of remoteFolders.data ?? []) {
+    if (deletedFolders.has(row.id)) continue;
     const local = folderMap.get(row.id);
     if (!local || toMs(row.updated_at) > (local.updatedAt ?? local.createdAt)) {
       folderMap.set(row.id, { id: row.id, title: row.title, color: row.color, createdAt: toMs(row.created_at), updatedAt: toMs(row.updated_at) });
@@ -266,10 +320,26 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     content_hash: contentHash, created_at: new Date(note.createdAt).toISOString(),
   });
   const conflicts: Note[] = [];
+  const conflictCopyId = async (source: Note) => {
+    const sourceHash = source.syncState?.contentHash || await hashNote(source);
+    const identity = new TextEncoder().encode(`${source.id}:${source.syncState?.revision ?? 0}:${sourceHash}`);
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', identity)).slice(0, 16);
+    digest[6] = (digest[6] & 0x0f) | 0x50;
+    digest[8] = (digest[8] & 0x3f) | 0x80;
+    const hex = [...digest].map((part) => part.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  };
   const saveConflictCopy = async (source: Note) => {
-    const copy: Note = { ...source, id: crypto.randomUUID(), title: `${source.title} (Conflict copy)`, syncState: undefined };
+    const copy: Note = { ...source, id: await conflictCopyId(source), title: `${source.title} (Conflict copy)`, syncState: undefined };
+    // Reuse a copy already made for this exact remote revision. This keeps
+    // repeated syncs and simultaneous tabs from creating duplicate copies.
+    const existing = remoteById.get(copy.id);
+    if (existing) {
+      noteMap.set(copy.id, fromRow(existing));
+      return;
+    }
     const contentHash = await hashNote(copy);
-    const { data, error } = await supabase!.from('notes').insert(toRow(copy, contentHash)).select('*').single();
+    const { data, error } = await supabase!.from('notes').upsert(toRow(copy, contentHash), { onConflict: 'id' }).select('*').single();
     if (error) throw error;
     const saved = fromRow(data);
     conflicts.push(saved);
@@ -294,9 +364,11 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     if (!baseline) {
       if (localHash === remoteHash) noteMap.set(local.id, cloud);
       else {
-        // A pre-revision client has no trustworthy baseline. Preserve both copies.
-        noteMap.set(local.id, cloud);
-        await saveConflictCopy(local);
+        // Keep the device's note at its existing ID. The cloud copy is the
+        // unknown side of this conflict, so preserve it under a new ID and use
+        // its current revision as the baseline for the next conditional save.
+        noteMap.set(local.id, { ...local, syncState: cloud.syncState });
+        await saveConflictCopy(cloud);
       }
       continue;
     }
@@ -304,8 +376,8 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     const localChanged = localHash !== baseline.contentHash;
     const remoteChanged = cloud.syncState!.revision !== baseline.revision || remoteHash !== baseline.contentHash;
     if (localChanged && remoteChanged && localHash !== remoteHash) {
-      noteMap.set(local.id, cloud);
-      await saveConflictCopy(local);
+      noteMap.set(local.id, { ...local, syncState: cloud.syncState });
+      await saveConflictCopy(cloud);
     } else if (!localChanged) {
       noteMap.set(local.id, cloud);
     } else if (localHash === remoteHash) {
@@ -321,9 +393,21 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
       if (data) {
         noteMap.set(local.id, fromRow(data));
       } else {
-        // Another device committed between our read and write. Keep our edit.
-        noteMap.set(local.id, cloud);
-        await saveConflictCopy(local);
+        // Another device committed between our read and write. Preserve both
+        // the latest cloud row and the local edit, rather than reverting the
+        // original note to the stale row read earlier in this sync.
+        const { data: latestRow, error: latestError } = await supabase.from('notes')
+          .select('*').eq('owner_id', ownerId).eq('id', local.id).maybeSingle();
+        if (latestError) throw latestError;
+        if (latestRow) {
+          const latestCloud = fromRow(latestRow);
+          const latestHash = latestCloud.syncState?.contentHash || await hashNote(latestCloud);
+          latestCloud.syncState = { revision: latestCloud.syncState!.revision, contentHash: latestHash };
+          noteMap.set(local.id, { ...local, syncState: latestCloud.syncState });
+          await saveConflictCopy(latestCloud);
+        } else {
+          noteMap.set(local.id, local);
+        }
       }
     }
   }
@@ -339,5 +423,5 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     })));
     if (error) throw error;
   }
-  return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds], conflicts };
+  return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds], deletedFolderIds: [...deletedFolders], conflicts };
 }

@@ -60,7 +60,7 @@ export default function AccountSettingsPanel() {
       <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{user.email}</div>
     </div>
     <div style={{ fontSize: 12, lineHeight: 1.6, color: workspaceConflict ? 'var(--pixel-yellow)' : 'var(--text-muted)' }}>{workspaceConflict ? 'This device’s notes are linked to a different account, so they are not being uploaded here.' : 'Notes save on this device first. When you’re online, your private workspace syncs to your account.'}</div>
-    <button className="btn secondary" onClick={() => void supabase.auth.signOut()}>Sign out</button>
+    <button className="btn secondary" onClick={() => { if (supabase) void supabase.auth.signOut(); }}>Sign out</button>
     {message && <div role="status" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{message}</div>}
   </div>;
   }

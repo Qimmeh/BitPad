@@ -19,12 +19,22 @@ function ensureFoldersDir() {
   if (!fs.existsSync(FOLDERS_DIR)) fs.mkdirSync(FOLDERS_DIR, { recursive: true });
 }
 
+function recordPath(directory: string, id: unknown) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+    throw new Error('Invalid record id');
+  }
+  const base = path.resolve(directory);
+  const target = path.resolve(base, `${id}.json`);
+  if (path.dirname(target) !== base) throw new Error('Invalid record id');
+  return target;
+}
+
 function notePath(id: string) {
-  return path.join(NOTES_DIR, `${id}.json`);
+  return recordPath(NOTES_DIR, id);
 }
 
 function folderPath(id: string) {
-  return path.join(FOLDERS_DIR, `${id}.json`);
+  return recordPath(FOLDERS_DIR, id);
 }
 
 let mainWindow: BrowserWindow | null = null;

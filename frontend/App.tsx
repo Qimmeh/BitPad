@@ -11,12 +11,31 @@ import ErrorBoundary from '@/components/ErrorBoundary';
 import TitleBar from '@/components/TitleBar';
 import SettingsPage, { AccountPage } from '@/components/SettingsPage';
 import type { Folder, Note, PaperStyle } from '@/types';
-import { clearDeletedNotes, clearRestoredNotes, deleteCloudNotes, getDeletedNoteIds, getRestoredNoteIds, supabase, syncWorkspace } from '@/lib/supabase';
+import { clearDeletedFolders, clearDeletedNotes, clearRestoredNotes, deleteCloudFolders, deleteCloudNotes, getDeletedFolderIds, getDeletedNoteIds, getRestoredNoteIds, supabase, syncWorkspace } from '@/lib/supabase';
 import { getAppZoomMultiplier } from '@/lib/appZoom';
 import { AI_SETTINGS_CHANGED_EVENT, saveAiSettingsToCloud, setAiSettingsSyncStatus, syncAiSettingsFromCloud, type AiSettings } from '@/lib/ai-settings';
 
 type View = 'home' | 'notes' | 'canvas' | 'gallery' | 'settings' | 'account';
 type NoteSaveStatus = 'saving' | 'local' | 'syncing' | 'synced' | 'offline' | 'save-error' | 'sync-error';
+
+function localNoteVersion(note: Note): string {
+  return JSON.stringify({
+    title: note.title,
+    strokes: note.strokes ?? [],
+    texts: note.texts ?? [],
+    folderId: note.folderId ?? null,
+    paperStyle: note.paperStyle ?? null,
+    pageCount: note.pageCount ?? null,
+    pageBackgrounds: note.pageBackgrounds ?? null,
+    attachment: note.attachment ?? null,
+    images: note.images ?? null,
+    viewport: note.viewport ?? null,
+  });
+}
+
+function localFolderVersion(folder: Folder): string {
+  return JSON.stringify([folder.title, folder.color, folder.createdAt, folder.updatedAt]);
+}
 
 export default function App() {
   const notes = useAppStore((s) => s.notes);
@@ -43,6 +62,7 @@ export default function App() {
   const [appZoom, setAppZoom] = useState(1);
   const appZoomRef = useRef(1);
   const cloudSyncing = useRef(false);
+  const noteLoadSequence = useRef(0);
   const deletedNoteUndoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const newNoteDrafts = useRef(new Map<string, { title: string; paperStyle?: PaperStyle }>());
 
@@ -210,7 +230,7 @@ export default function App() {
     let aiSettingsSaveInFlight = false;
     let aiSettingsOwnerId: string | null = null;
     let syncRequestedWhileBusy = false;
-    const sync = async (ownerId: string) => {
+    const performSync = async (ownerId: string) => {
       if (disposed || !navigator.onLine) return;
       if (cloudSyncing.current) {
         syncRequestedWhileBusy = true;
@@ -248,35 +268,94 @@ export default function App() {
           return inMemory && inMemory.updatedAt >= note.updatedAt ? inMemory : note;
         });
         const localNotes = [...freshestPersistedNotes, ...inMemoryNotes.values()];
-        const localFolders: Folder[] = folderRows.map((f) => ({ ...f }));
+        const inMemoryFolders = new Map(useAppStore.getState().folders.map((folder) => [folder.id, folder]));
+        const freshestPersistedFolders = folderRows.map((row) => {
+          const inMemory = inMemoryFolders.get(row.id);
+          inMemoryFolders.delete(row.id);
+          return inMemory && inMemory.updatedAt >= row.updatedAt ? inMemory : { ...row };
+        });
+        const localFolders: Folder[] = [...freshestPersistedFolders, ...inMemoryFolders.values()];
+        const stateAtSnapshot = useAppStore.getState();
+        const noteVersionsAtSnapshot = new Map(stateAtSnapshot.notes.map((note) => [note.id, localNoteVersion(note)]));
+        const folderVersionsAtSnapshot = new Map(stateAtSnapshot.folders.map((folder) => [folder.id, localFolderVersion(folder)]));
         const deletedAtSyncStart = getDeletedNoteIds();
+        const deletedFoldersAtSyncStart = getDeletedFolderIds();
         const restoredAtSyncStart = getRestoredNoteIds();
-        const merged = await syncWorkspace(ownerId, localNotes, localFolders, deletedAtSyncStart, restoredAtSyncStart);
+        const merged = await syncWorkspace(ownerId, localNotes, localFolders, deletedAtSyncStart, restoredAtSyncStart, deletedFoldersAtSyncStart);
         if (!merged || disposed) return;
         // A deletion can happen while the initial cloud read is in flight. Sweep
         // tombstones again before applying the merge so that stale cloud rows
         // cannot put a just-deleted note back into local state.
         const deletedBeforeApply = getDeletedNoteIds();
+        const deletedFoldersBeforeApply = getDeletedFolderIds();
         await deleteCloudNotes(ownerId, deletedBeforeApply);
+        await deleteCloudFolders(ownerId, deletedFoldersBeforeApply);
         const deletedSet = new Set(deletedBeforeApply);
-        const mergedNotes = merged.notes.filter((note) => !deletedSet.has(note.id));
+        const deletedFoldersSet = new Set(deletedFoldersBeforeApply);
+        const reconcileNotes = (candidates: Note[], excluded: Set<string>) => {
+          const byId = new Map(candidates.filter((note) => !excluded.has(note.id)).map((note) => [note.id, note]));
+          for (const live of useAppStore.getState().notes) {
+            const snapshot = noteVersionsAtSnapshot.get(live.id);
+            if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !excluded.has(live.id)) byId.set(live.id, live);
+          }
+          return [...byId.values()];
+        };
+        const reconcileFolders = (candidates: Folder[], excluded: Set<string>) => {
+          const byId = new Map(candidates.filter((folder) => !excluded.has(folder.id)).map((folder) => [folder.id, folder]));
+          for (const live of useAppStore.getState().folders) {
+            const snapshot = folderVersionsAtSnapshot.get(live.id);
+            if ((snapshot === undefined || localFolderVersion(live) !== snapshot) && !excluded.has(live.id)) byId.set(live.id, live);
+          }
+          return [...byId.values()];
+        };
+        let mergedNotes = reconcileNotes(merged.notes, deletedSet);
+        let mergedFolders = reconcileFolders(merged.folders, deletedFoldersSet);
+        const noteVersionsBeingApplied = new Map(mergedNotes.map((note) => [note.id, localNoteVersion(note)]));
+        const folderVersionsBeingApplied = new Map(mergedFolders.map((folder) => [folder.id, localFolderVersion(folder)]));
         await Promise.all([
           ...mergedNotes.map((note) => db.saveNote(note)),
           ...merged.deletedNoteIds.map((id) => db.deleteNote(id)),
           ...deletedBeforeApply.map((id) => db.deleteNote(id)),
-          ...merged.folders.map((folder) => db.saveFolder(folder)),
+          ...merged.deletedFolderIds.map((id) => db.deleteFolder(id)),
+          ...deletedFoldersBeforeApply.map((id) => db.deleteFolder(id)),
+          ...mergedFolders.map((folder) => db.saveFolder(folder)),
         ]);
         if (!disposed) {
           let deletedAtApply = getDeletedNoteIds();
+          let deletedFoldersAtApply = getDeletedFolderIds();
           if (deletedAtApply.some((id) => !deletedSet.has(id))) {
             await deleteCloudNotes(ownerId, deletedAtApply);
             await Promise.all(deletedAtApply.map((id) => db.deleteNote(id)));
             deletedAtApply = getDeletedNoteIds();
           }
+          if (deletedFoldersAtApply.some((id) => !deletedFoldersSet.has(id))) {
+            await deleteCloudFolders(ownerId, deletedFoldersAtApply);
+            await Promise.all(deletedFoldersAtApply.map((id) => db.deleteFolder(id)));
+            deletedFoldersAtApply = getDeletedFolderIds();
+          }
           const deletedAtApplySet = new Set(deletedAtApply);
-          setNotes(mergedNotes.filter((note) => !deletedAtApplySet.has(note.id)));
-          setFolders(merged.folders);
+          const deletedFoldersAtApplySet = new Set(deletedFoldersAtApply);
+          const latestNotes = reconcileNotes(mergedNotes, deletedAtApplySet);
+          const latestFolders = reconcileFolders(mergedFolders, deletedFoldersAtApplySet);
+          await Promise.all([
+            ...latestNotes.filter((note) => noteVersionsBeingApplied.get(note.id) !== localNoteVersion(note)).map((note) => db.saveNote(note)),
+            ...latestFolders.filter((folder) => folderVersionsBeingApplied.get(folder.id) !== localFolderVersion(folder)).map((folder) => db.saveFolder(folder)),
+          ]);
+          useAppStore.setState((state) => {
+            const safeNotes = new Map(latestNotes.filter((note) => !deletedAtApplySet.has(note.id)).map((note) => [note.id, note]));
+            for (const live of state.notes) {
+              const snapshot = noteVersionsAtSnapshot.get(live.id);
+              if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !deletedAtApplySet.has(live.id)) safeNotes.set(live.id, live);
+            }
+            const safeFolders = new Map(latestFolders.filter((folder) => !deletedFoldersAtApplySet.has(folder.id)).map((folder) => [folder.id, folder]));
+            for (const live of state.folders) {
+              const snapshot = folderVersionsAtSnapshot.get(live.id);
+              if ((snapshot === undefined || localFolderVersion(live) !== snapshot) && !deletedFoldersAtApplySet.has(live.id)) safeFolders.set(live.id, live);
+            }
+            return { notes: [...safeNotes.values()], folders: [...safeFolders.values()] };
+          });
           clearDeletedNotes(deletedAtApply);
+          clearDeletedFolders(deletedFoldersAtApply);
           clearRestoredNotes(restoredAtSyncStart);
         }
         setNoteSaveStatus('synced');
@@ -295,6 +374,15 @@ export default function App() {
           setTimeout(() => { void sync(nextOwnerId); }, 0);
         }
       }
+    };
+    const sync = async (ownerId: string) => {
+      if (!navigator.locks) {
+        await performSync(ownerId);
+        return;
+      }
+      // IndexedDB is shared by browser tabs, but React state and the existing
+      // in-flight flag are tab-local. Serialize whole syncs across tabs.
+      await navigator.locks.request(`bitpads-cloud-sync-${ownerId}`, { mode: 'exclusive' }, () => performSync(ownerId));
     };
     const schedule = (id: string) => {
       if (currentOwnerId !== id) aiSettingsOwnerId = null;
@@ -420,6 +508,7 @@ export default function App() {
 
   /* ---------- navigation ---------- */
   const openNote = async (id: string | null) => {
+    const loadSequence = ++noteLoadSequence.current;
     if (!id) {
       if (view === 'canvas') discardUntouchedDraft(activeNoteId);
       setView(previousView);
@@ -442,6 +531,7 @@ export default function App() {
     } else {
       try {
         const full = await db.getNote(id);
+        if (loadSequence !== noteLoadSequence.current || useAppStore.getState().activeNoteId !== id) return;
         const loadedStrokes = full?.strokes ?? [];
         if (full) {
           useAppStore.getState().updateNote(id, {
@@ -458,6 +548,7 @@ export default function App() {
         }
         initHistory(loadedStrokes);
       } catch (err) {
+        if (loadSequence !== noteLoadSequence.current || useAppStore.getState().activeNoteId !== id) return;
         console.error('[bitpad] failed to load note:', err);
         initHistory([]);
       }

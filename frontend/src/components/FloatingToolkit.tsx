@@ -313,6 +313,9 @@ export default function FloatingToolkit() {
   }, []);
 
   const isHorizontal = dock === 'top' || dock === 'bottom';
+  const canSetColor = tool === 'pen' || tool === 'pencil' || tool === 'highlighter' || tool === 'shapes';
+  const canSetStrokeStyle = tool === 'pen' || tool === 'pencil' || tool === 'highlighter' || tool === 'shapes';
+  const canSetWidth = canSetColor || tool === 'eraser';
 
   return (
     <>
@@ -363,15 +366,16 @@ export default function FloatingToolkit() {
           top: pos.y,
           zIndex: 62,
           display: isHorizontal ? 'flex' : 'grid',
-          flexDirection: isHorizontal ? 'row' : 'column',
+          flexDirection: 'column',
           flexWrap: 'nowrap',
           gridTemplateColumns: isHorizontal ? undefined : '22px 32px',
           gridTemplateRows: isHorizontal ? undefined : 'auto auto',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: isHorizontal ? 6 : '3px 2px',
+          gap: isHorizontal ? 2 : '3px 2px',
           padding: isHorizontal ? '5px 8px' : '7px 6px',
           borderRadius: 12,
+          border: '1px solid rgba(148, 163, 184, 0.22)',
           transition: isDragging ? 'none' : 'left 0.2s ease, top 0.2s ease',
           width: isHorizontal ? 'max-content' : undefined,
           maxWidth: 'calc(100% - 24px)',
@@ -405,11 +409,11 @@ export default function FloatingToolkit() {
                 title={t.label}
                 className={`icon-btn ${active ? 'active' : ''}`}
                 style={{
-                  width: isHorizontal ? 30 : 32,
-                  height: isHorizontal ? 30 : 32,
+                  width: isHorizontal ? 34 : 36,
+                  height: isHorizontal ? 34 : 36,
                   borderRadius: 7,
                   background: active ? 'rgba(168, 85, 247, 0.26)' : 'rgba(255,255,255,0.03)',
-                  border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.08)',
+                  border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.05)',
                   color: active ? '#f3e8ff' : 'var(--text-muted)',
                 }}
               >
@@ -418,6 +422,16 @@ export default function FloatingToolkit() {
             );
           })}
         </div>
+
+        <div style={{
+          display: isHorizontal ? 'flex' : 'contents',
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+          borderTop: isHorizontal ? '1px solid var(--border)' : undefined,
+          paddingTop: isHorizontal ? 4 : undefined,
+        }}>
 
         <div
           style={{
@@ -432,7 +446,7 @@ export default function FloatingToolkit() {
         {/* Color swatches */}
         <div
           style={{
-            display: 'flex',
+            display: canSetColor ? 'flex' : 'none',
             flexDirection: isHorizontal ? 'row' : 'column',
             alignItems: 'center',
             gap: isHorizontal ? 5 : 4,
@@ -449,8 +463,8 @@ export default function FloatingToolkit() {
                 onClick={() => setPen(c, penWidth)}
                 title={`Color ${c}`}
                 style={{
-                  width: isHorizontal ? 18 : 19,
-                  height: isHorizontal ? 18 : 19,
+                  width: isHorizontal ? 20 : 21,
+                  height: isHorizontal ? 20 : 21,
                   borderRadius: '50%',
                   background: c,
                   border: selected ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)',
@@ -505,7 +519,7 @@ export default function FloatingToolkit() {
         {/* Three editable stroke size presets; each dot uses its actual px diameter. */}
         <div
           style={{
-            display: 'flex',
+            display: canSetWidth ? 'flex' : 'none',
             flexDirection: isHorizontal ? 'row' : 'column',
             alignItems: 'center',
             gap: isHorizontal ? 2 : 3,
@@ -534,8 +548,8 @@ export default function FloatingToolkit() {
                 }}
                 onDoubleClick={() => editSizePreset(index)}
                 style={{
-                  width: isHorizontal ? 26 : 24,
-                  height: isHorizontal ? 26 : 24,
+                  width: isHorizontal ? 28 : 26,
+                  height: isHorizontal ? 28 : 26,
                   borderRadius: 8,
                   display: 'flex',
                   alignItems: 'center',
@@ -560,6 +574,7 @@ export default function FloatingToolkit() {
 
           {/* Stroke style button */}
           <button
+            hidden={!canSetStrokeStyle}
             onClick={() => {
               setShowStylePicker((v) => !v);
               setShowSizeSlider(false);
@@ -579,6 +594,8 @@ export default function FloatingToolkit() {
           >
             ~
           </button>
+        </div>
+
         </div>
 
         {/* Fine-tune Size Slider Popup */}
