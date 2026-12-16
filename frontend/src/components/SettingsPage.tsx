@@ -24,9 +24,16 @@ export function AccountPage({ onBack }: { onBack: () => void }) {
   );
 }
 
-export default function SettingsPage({ onOpenAccount, onOpenNote }: {
+export default function SettingsPage({
+  onOpenAccount,
+  onOpenNote,
+  appZoom = 1,
+  onAppZoomChange,
+}: {
   onOpenAccount: () => void;
   onOpenNote: (noteId: string) => void;
+  appZoom?: number;
+  onAppZoomChange?: (factor: number) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [importError, setImportError] = useState('');
@@ -37,6 +44,8 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
   const setPenMode = useAppStore((s) => s.setPenMode);
   const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
   const setDefaultPaperStyle = useAppStore((s) => s.setDefaultPaperStyle);
+  const paperTheme = useAppStore((s) => s.paperTheme);
+  const setPaperTheme = useAppStore((s) => s.setPaperTheme);
   const clearAllData = useAppStore((s) => s.clearAllData);
 
   const importNote = async (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -102,6 +111,36 @@ export default function SettingsPage({ onOpenAccount, onOpenNote }: {
             return <button key={choice.id} className={`btn ${active ? 'primary' : 'secondary'}`} onClick={() => setDefaultPaperStyle(choice.id)} style={{ padding: '8px 10px', fontSize: 11 }}>{choice.label}</button>;
           })}
         </div>
+        <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-muted)', marginTop: 14, marginBottom: 8 }}>Default paper color</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+          {([
+            { id: 'dark', label: 'Midnight' },
+            { id: 'warm', label: 'Warm Paper' },
+            { id: 'light', label: 'Crisp Light' },
+          ] as const).map((choice) => {
+            const active = paperTheme === choice.id;
+            return <button key={choice.id} className={`btn ${active ? 'primary' : 'secondary'}`} onClick={() => setPaperTheme(choice.id)} style={{ padding: '8px 10px', fontSize: 11 }}>{choice.label}</button>;
+          })}
+        </div>
+        {onAppZoomChange && (
+          <div style={{ ...row, marginTop: 14 }}>
+            <div><strong>App UI scale</strong><div style={muted}>Fine-tune interface size (50%–200%, Ctrl +/-)</div></div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button className="btn secondary" style={{ padding: '5px 10px' }} onClick={() => onAppZoomChange(appZoom - 0.05)}>−</button>
+              <input
+                type="range"
+                min="0.5"
+                max="2"
+                step="0.01"
+                value={appZoom}
+                onChange={(e) => onAppZoomChange(Number(e.target.value))}
+                style={{ width: 110, accentColor: 'var(--pixel-yellow)', cursor: 'pointer' }}
+              />
+              <button className="btn secondary" style={{ padding: '5px 10px', minWidth: 54 }} onClick={() => onAppZoomChange(1)}>{Math.round(appZoom * 100)}%</button>
+              <button className="btn secondary" style={{ padding: '5px 10px' }} onClick={() => onAppZoomChange(appZoom + 0.05)}>+</button>
+            </div>
+          </div>
+        )}
         <div style={{ ...row, marginTop: 14 }}>
           <div><strong>Retro CRT scanlines</strong><div style={muted}>Subtle arcade screen overlay</div></div>
           <button className={`btn ${scanlines ? 'primary' : 'secondary'}`} onClick={() => setScanlines(!scanlines)}>{scanlines ? 'ON' : 'OFF'}</button>

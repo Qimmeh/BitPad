@@ -1,7 +1,6 @@
 /* A focused visual shelf for notes with actual handwriting or inserted images. */
 import { useEffect, useState } from 'react';
-import { useAppStore } from '@/store/useAppStore';
-import { db } from '@/lib/db';
+import { loadNotePreview } from '@/lib/thumbnails';
 import Icon from '@/components/Icon';
 import { A4 } from '@/types';
 import type { Note, NoteImage, Stroke, TextBox } from '@/types';
@@ -49,26 +48,13 @@ export default function Gallery({
     let cancelled = false;
     setLoading(true);
     void Promise.all(notes.map(async (metadataNote) => {
-      const cached = useAppStore.getState().notes.find((note) => note.id === metadataNote.id);
-      let stored: Note | null = null;
-      try {
-        stored = await db.getNote(metadataNote.id);
-      } catch {
-        // A failed note read should not create a fake blank artwork card.
-      }
-
-      const base = stored ?? metadataNote;
+      const preview = await loadNotePreview(metadataNote);
       const note: Note = {
-        ...base,
         ...metadataNote,
-        title: cached?.title ?? metadataNote.title ?? base.title,
-        updatedAt: cached?.updatedAt ?? metadataNote.updatedAt ?? base.updatedAt,
-        strokes: (cached?.strokes?.length ? cached.strokes : stored?.strokes) ?? metadataNote.strokes ?? [],
-        images: (cached?.images?.length ? cached.images : stored?.images) ?? metadataNote.images,
-        texts: (cached?.texts?.length ? cached.texts : stored?.texts) ?? metadataNote.texts,
-        pageBackgrounds: metadataNote.pageBackgrounds?.length
-          ? metadataNote.pageBackgrounds
-          : cached?.pageBackgrounds?.length ? cached.pageBackgrounds : stored?.pageBackgrounds,
+        strokes: preview.strokes,
+        images: preview.images ?? metadataNote.images,
+        texts: preview.texts ?? metadataNote.texts,
+        pageBackgrounds: preview.background ? [preview.background] : metadataNote.pageBackgrounds,
       };
       const strokes = (Array.isArray(note.strokes) ? note.strokes : [])
         .filter(isStroke)

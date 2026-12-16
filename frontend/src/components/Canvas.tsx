@@ -1,7 +1,7 @@
 /* frontend/src/components/Canvas.tsx — Codédex-styled multi-page infinite-scroll drawing canvas. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import type { Note, NoteImage, PaperStyle, ShapeKind, Stroke } from '@/types';
+import type { Note, NoteImage, PaperStyle, PaperTheme, ShapeKind, Stroke, TextBox, ToolId } from '@/types';
 import { A4 } from '@/types';
 import { cloneStrokes, createStroke, newStrokeId, strokeBounds } from '@/lib/strokes';
 import { decodeNoteFile } from '@/lib/notability-import';
@@ -13,6 +13,33 @@ import PagesSidebar from '@/components/PagesSidebar';
 import { MoreOptionsPopover, SharePopover } from '@/components/CanvasPopovers';
 import AiSidebar from '@/components/AiSidebar';
 import { getEffectiveAppZoomFactor } from '@/lib/appZoom';
+import { buildPdfFromPageCanvases } from '@/lib/pdf-export';
+
+const PAPER_PALETTES: Record<PaperTheme, { bg: string; pattern: string; margin: string; border: string; pageTag: string }> = {
+  dark: {
+    bg: '#0d111a',
+    pattern: 'rgba(148, 163, 184, 0.24)',
+    margin: 'rgba(168, 85, 247, 0.22)',
+    border: 'rgba(148, 163, 184, 0.16)',
+    pageTag: 'rgba(148, 163, 184, 0.38)',
+  },
+  warm: {
+    bg: '#f5efe0',
+    pattern: 'rgba(120, 100, 70, 0.22)',
+    margin: 'rgba(217, 119, 6, 0.28)',
+    border: 'rgba(120, 100, 70, 0.24)',
+    pageTag: 'rgba(120, 100, 70, 0.5)',
+  },
+  light: {
+    bg: '#f8fafc',
+    pattern: 'rgba(100, 116, 139, 0.22)',
+    margin: 'rgba(168, 85, 247, 0.24)',
+    border: 'rgba(100, 116, 139, 0.24)',
+    pageTag: 'rgba(100, 116, 139, 0.55)',
+  },
+};
+
+const IS_IPAD = typeof navigator !== 'undefined' && (/iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
 const PAGE_W = A4.width;
 const PAGE_H = A4.height;
@@ -148,6 +175,9 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
   const scanlines = useAppStore((s) => s.scanlines);
   const penMode = useAppStore((s) => s.penMode);
   const defaultPaperStyle = useAppStore((s) => s.defaultPaperStyle);
+  const paperTheme = useAppStore((s) => s.paperTheme);
+  const setPaperTheme = useAppStore((s) => s.setPaperTheme);
+  const setTool = useAppStore((s) => s.setTool);
 
   const pushHistory = useAppStore((s) => s.pushHistory);
   const undo = useAppStore((s) => s.undo);
@@ -192,6 +222,8 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
   const [openPopover, setOpenPopover] = useState<PopoverKind>(null);
   const [showAiSidebar, setShowAiSidebar] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
+  const [textDraft, setTextDraft] = useState<{ id?: string; x: number; y: number; text: string; color: string; fontSize: number } | null>(null);
+  const spaceToolRestoreRef = useRef<ToolId | null>(null);
   const currentPageRef = useRef(0);
   const [pageNotice, setPageNotice] = useState<number | null>(null);
   const pageNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -327,9 +359,10 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
 
   const paintPaperPattern = (ctx: CanvasRenderingContext2D, pageY: number, scale: number) => {
     if (paperStyle === 'blank') return;
+    const palette = PAPER_PALETTES[paperTheme];
 
     if (paperStyle === 'dots') {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.24)';
+      ctx.fillStyle = palette.pattern;
       const step = 32;
       const r = Math.max(1.1, 1.4 / Math.sqrt(scale));
       for (let x = step; x < PAGE_W; x += step) {
@@ -343,7 +376,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
 
     if (paperStyle === 'ruled') {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      ctx.strokeStyle = palette.pattern;
       ctx.lineWidth = 1 / scale;
       const step = 40;
       ctx.beginPath();
@@ -353,7 +386,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
       }
       ctx.stroke();
       /* Margin accent line */
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.22)';
+      ctx.strokeStyle = palette.margin;
       ctx.beginPath();
       ctx.moveTo(84, pageY + 24);
       ctx.lineTo(84, pageY + PAGE_H - 24);
@@ -362,7 +395,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
 
     if (paperStyle === 'grid') {
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+      ctx.strokeStyle = palette.pattern;
       ctx.lineWidth = 1 / scale;
       const step = 36;
       ctx.beginPath();
@@ -375,6 +408,22 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         ctx.lineTo(PAGE_W, pageY + y);
       }
       ctx.stroke();
+    }
+  };
+
+  const paintTextBoxes = (ctx: CanvasRenderingContext2D, texts: TextBox[]) => {
+    for (const item of texts) {
+      if (!item.text) continue;
+      ctx.save();
+      ctx.fillStyle = item.color;
+      ctx.font = `600 ${item.fontSize}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textBaseline = 'top';
+      const lines = item.text.split('\n');
+      const lineHeight = item.fontSize * 1.35;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, item.x, item.y + idx * lineHeight);
+      });
+      ctx.restore();
     }
   };
 
@@ -471,12 +520,13 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
       const pageY = i * PITCH;
       if (pageY + PAGE_H < visTop || pageY > visBottom) continue;
 
-      /* Page shadow & dark paper */
+      /* Page shadow & paper */
+      const palette = PAPER_PALETTES[paperTheme];
       ctx.save();
       ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 3;
-      ctx.fillStyle = '#0d111a';
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(0, pageY, PAGE_W, PAGE_H);
       ctx.restore();
 
@@ -499,12 +549,12 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
 
       /* Paper border & pattern */
       if (!backgroundUrl) paintPaperPattern(ctx, pageY, scale);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.strokeStyle = palette.border;
       ctx.lineWidth = 1 / scale;
       ctx.strokeRect(0, pageY, PAGE_W, PAGE_H);
 
       /* Subtle page number tag */
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.38)';
+      ctx.fillStyle = palette.pageTag;
       ctx.font = `700 ${Math.round(12 / Math.min(1, scale))}px "JetBrains Mono", monospace`;
       ctx.fillText(`PAGE ${i + 1}`, 16, pageY + PAGE_H - 14);
     }
@@ -527,6 +577,9 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         ctx.drawImage(image, imageItem.x, imageItem.y, imageItem.width, imageItem.height);
       }
     }
+
+    /* Text boxes */
+    paintTextBoxes(ctx, activeNote?.texts ?? []);
 
     /* Strokes */
     for (const s of activeStrokes()) {
@@ -590,7 +643,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
 
     ctx.restore();
-  }, [activeStrokes, activeNote?.title, activeNote?.pageBackgrounds, activeNote?.images, layout, pageCount, paperStyle, selectedStrokeIds, selectedImageId, tool, setBackgroundRevision]);
+  }, [activeStrokes, activeNote?.title, activeNote?.pageBackgrounds, activeNote?.images, activeNote?.texts, layout, pageCount, paperStyle, paperTheme, selectedStrokeIds, selectedImageId, tool, setBackgroundRevision]);
 
   /* ---------- sizing & scroll tracking ---------- */
 
@@ -911,6 +964,15 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     draw();
   }, [activeStrokes, setStrokes, setSelectedStrokeIds, pushHistory, draw]);
 
+  const recolorSelection = useCallback((color: string) => {
+    const sel = new Set(useAppStore.getState().selectedStrokeIds);
+    if (sel.size === 0) return;
+    const next = activeStrokes().map((s) => (sel.has(s.id) ? { ...s, color } : s));
+    setStrokes(next);
+    pushHistory(next);
+    draw();
+  }, [activeStrokes, setStrokes, pushHistory, draw]);
+
   const deleteSelectedImage = useCallback(() => {
     if (!activeNoteId || !selectedImageId) return;
     const images = useAppStore.getState().notes.find((note) => note.id === activeNoteId)?.images ?? [];
@@ -949,11 +1011,42 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
       } else if (e.key === 'Escape') {
         setOpenPopover(null);
         setSelectedStrokeIds([]);
+        setTextDraft(null);
+      } else if (!mod && !e.altKey) {
+        const key = e.key.toLowerCase();
+        const toolMap: Record<string, ToolId> = {
+          '1': 'pen', p: 'pen',
+          '2': 'pencil', b: 'pencil',
+          '3': 'highlighter', h: 'highlighter',
+          '4': 'eraser', e: 'eraser',
+          '5': 'lasso', l: 'lasso',
+          '6': 'shapes', s: 'shapes',
+          '7': 'text', t: 'text',
+          '8': 'hand',
+        };
+        if (toolMap[key]) {
+          e.preventDefault();
+          setTool(toolMap[key]);
+        } else if (e.code === 'Space' && !e.repeat && tool !== 'hand') {
+          e.preventDefault();
+          spaceToolRestoreRef.current = tool;
+          setTool('hand');
+        }
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space' && spaceToolRestoreRef.current) {
+        setTool(spaceToolRestoreRef.current);
+        spaceToolRestoreRef.current = null;
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleUndoClick, handleRedoClick, deleteSelection, deleteSelectedImage, selectedImageId, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom]);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, [handleUndoClick, handleRedoClick, deleteSelection, deleteSelectedImage, selectedImageId, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom, setTool, tool]);
 
   const addImageFile = useCallback(async (file: File) => {
     if (!file.type.startsWith('image/') || !activeNoteId) return;
@@ -1138,6 +1231,19 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
       if ('pointerId' in e && 'currentTarget' in e) e.currentTarget.setPointerCapture(e.pointerId);
       drawingRef.current = true;
 
+      if (tool === 'text') {
+        drawingRef.current = false;
+        const existing = (activeNote?.texts ?? []).find(
+          (t) => p.x >= t.x - 10 && p.x <= t.x + 260 && p.y >= t.y - 8 && p.y <= t.y + t.fontSize * 3
+        );
+        if (existing) {
+          setTextDraft({ ...existing });
+        } else {
+          setTextDraft({ x: p.x, y: p.y, text: '', color: penColor, fontSize: Math.max(16, Math.round(penWidth * 2.5)) });
+        }
+        return;
+      }
+
       if (tool === 'lasso') {
         const box = selectionBounds();
         if (box && p.x >= box.x && p.x <= box.x + box.w && p.y >= box.y && p.y <= box.y + box.h) {
@@ -1246,6 +1352,19 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         imageDrag.draft = draft;
         imageDrag.changed = Math.abs(draft.x - original.x) > 0.1 || Math.abs(draft.y - original.y) > 0.1 || Math.abs(draft.width - original.width) > 0.1;
         draw();
+        return;
+      }
+
+      if (tool === 'text') {
+        drawingRef.current = false;
+        const existing = (activeNote?.texts ?? []).find(
+          (t) => p.x >= t.x - 10 && p.x <= t.x + 260 && p.y >= t.y - 8 && p.y <= t.y + t.fontSize * 3
+        );
+        if (existing) {
+          setTextDraft({ ...existing });
+        } else {
+          setTextDraft({ x: p.x, y: p.y, text: '', color: penColor, fontSize: Math.max(16, Math.round(penWidth * 2.5)) });
+        }
         return;
       }
 
@@ -1425,6 +1544,96 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     showToast('View exported as PNG');
   };
 
+  const commitTextDraft = useCallback(() => {
+    if (!textDraft || !activeNoteId) {
+      setTextDraft(null);
+      return;
+    }
+    const trimmed = textDraft.text.trim();
+    const existing = activeNote?.texts ?? [];
+    let nextTexts: TextBox[];
+    if (textDraft.id) {
+      nextTexts = trimmed
+        ? existing.map((t) => (t.id === textDraft.id ? { ...t, text: textDraft.text, color: textDraft.color, fontSize: textDraft.fontSize } : t))
+        : existing.filter((t) => t.id !== textDraft.id);
+    } else if (trimmed) {
+      nextTexts = [
+        ...existing,
+        {
+          id: newStrokeId(),
+          x: textDraft.x,
+          y: textDraft.y,
+          text: textDraft.text,
+          color: textDraft.color,
+          fontSize: textDraft.fontSize,
+        },
+      ];
+    } else {
+      nextTexts = existing;
+    }
+    updateNote(activeNoteId, { texts: nextTexts });
+    setTextDraft(null);
+  }, [textDraft, activeNoteId, activeNote?.texts, updateNote]);
+
+  const renderPageOffscreen = async (pageIndex: number) => {
+    const offscreen = document.createElement('canvas');
+    offscreen.width = PAGE_W;
+    offscreen.height = PAGE_H;
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return offscreen;
+    const palette = PAPER_PALETTES[paperTheme];
+    const py = pageIndex * PITCH;
+    ctx.fillStyle = palette.bg;
+    ctx.fillRect(0, 0, PAGE_W, PAGE_H);
+    const backgroundUrl = activeNote?.pageBackgrounds?.[pageIndex];
+    if (backgroundUrl) {
+      let image = backgroundImagesRef.current.get(backgroundUrl);
+      if (!image) {
+        image = new Image();
+        backgroundImagesRef.current.set(backgroundUrl, image);
+        image.src = backgroundUrl;
+      }
+      if (!image.complete && 'decode' in image) await image.decode().catch(() => undefined);
+      if (image.naturalWidth > 0) ctx.drawImage(image, 0, 0, PAGE_W, PAGE_H);
+    } else {
+      paintPaperPattern(ctx, 0, 1);
+    }
+    ctx.save();
+    ctx.translate(0, -py);
+    for (const noteImage of activeNote?.images ?? []) {
+      if (noteImage.y + noteImage.height < py || noteImage.y > py + PAGE_H) continue;
+      let image = backgroundImagesRef.current.get(noteImage.dataUrl);
+      if (!image) {
+        image = new Image();
+        backgroundImagesRef.current.set(noteImage.dataUrl, image);
+        image.src = noteImage.dataUrl;
+      }
+      if (!image.complete && 'decode' in image) await image.decode().catch(() => undefined);
+      if (image.naturalWidth > 0) ctx.drawImage(image, noteImage.x, noteImage.y, noteImage.width, noteImage.height);
+    }
+    paintTextBoxes(ctx, activeNote?.texts ?? []);
+    for (const s of activeStrokes()) paintStroke(ctx, s);
+    ctx.restore();
+    return offscreen;
+  };
+
+  const exportPdf = async () => {
+    setOpenPopover(null);
+    showToast('Building PDF…');
+    const pages: HTMLCanvasElement[] = [];
+    for (let i = 0; i < pageCount; i++) {
+      pages.push(await renderPageOffscreen(i));
+    }
+    const blob = buildPdfFromPageCanvases(pages);
+    const link = document.createElement('a');
+    const safeTitle = (activeNote?.title || 'note').replace(/[^a-z0-9_-]/gi, '_');
+    link.download = `${safeTitle}.pdf`;
+    link.href = URL.createObjectURL(blob);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1500);
+    showToast(`Exported ${pageCount} page(s) as PDF`);
+  };
+
   const exportFullPagesPng = async () => {
     const offscreen = document.createElement('canvas');
     offscreen.width = PAGE_W;
@@ -1432,12 +1641,13 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     const ctx = offscreen.getContext('2d');
     if (!ctx) return;
 
+    const palette = PAPER_PALETTES[paperTheme];
     ctx.fillStyle = '#0b101b';
     ctx.fillRect(0, 0, offscreen.width, offscreen.height);
     const backgrounds = activeNote?.pageBackgrounds ?? [];
     for (let i = 0; i < pageCount; i++) {
       const py = i * PITCH;
-      ctx.fillStyle = '#0d111a';
+      ctx.fillStyle = palette.bg;
       ctx.fillRect(0, py, PAGE_W, PAGE_H);
       const backgroundUrl = backgrounds[i];
       if (backgroundUrl) {
@@ -1461,6 +1671,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
       if (!image.complete && 'decode' in image) await image.decode().catch(() => undefined);
       if (image.naturalWidth > 0) ctx.drawImage(image, noteImage.x, noteImage.y, noteImage.width, noteImage.height);
     }
+    paintTextBoxes(ctx, activeNote?.texts ?? []);
     for (const s of activeStrokes()) {
       paintStroke(ctx, s);
     }
@@ -1802,13 +2013,13 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             role="status"
             aria-live="polite"
             title={{
-              saving: 'Saving this note on this iPad…',
-              local: 'Saved on this iPad',
+              saving: IS_IPAD ? 'Saving this note on this iPad…' : 'Saving this note locally…',
+              local: IS_IPAD ? 'Saved on this iPad' : 'Saved locally on this device',
               syncing: 'Syncing your notes with your account…',
-              synced: 'Saved on this iPad and synced with your account',
-              offline: 'Saved on this iPad. Cloud sync will resume when you are online.',
+              synced: IS_IPAD ? 'Saved on this iPad and synced with your account' : 'Saved locally and synced with your account',
+              offline: IS_IPAD ? 'Saved on this iPad. Cloud sync will resume when you are online.' : 'Saved locally. Cloud sync will resume when you are online.',
               'save-error': 'BitPads could not save this note on this device. Check available storage.',
-              'sync-error': 'This note is saved on this iPad, but account sync failed and will retry later.',
+              'sync-error': 'This note is saved locally, but account sync failed and will retry later.',
             }[saveStatus]}
             style={{
               maxWidth: 156,
@@ -1821,7 +2032,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
               color: saveStatus === 'save-error' ? 'var(--coral)' : saveStatus === 'synced' ? 'var(--mint)' : 'var(--text-muted)',
             }}
           >
-            {{ saving: 'Saving…', local: 'Saved on iPad', syncing: 'Syncing…', synced: 'Synced', offline: 'Saved offline', 'save-error': 'Save failed', 'sync-error': 'Sync issue' }[saveStatus]}
+            {{ saving: 'Saving…', local: IS_IPAD ? 'Saved on iPad' : 'Saved locally', syncing: 'Syncing…', synced: 'Synced', offline: 'Saved offline', 'save-error': 'Save failed', 'sync-error': 'Sync issue' }[saveStatus]}
           </span>}
         </div>
 
@@ -1919,6 +2130,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
           <SharePopover
             onExportPng={exportCurrentPng}
             onExportFullPng={exportFullPagesPng}
+            onExportPdf={() => void exportPdf()}
             onExportNote={() => void exportNotability()}
             onExportJson={exportJson}
             onCopySummary={() => void copySummary()}
@@ -1930,6 +2142,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             note={activeNote}
             folders={folders}
             paperStyle={paperStyle}
+            paperTheme={paperTheme}
             scanlines={scanlines}
             penMode={penMode}
             onTogglePenMode={() => setPenMode(!penMode)}
@@ -1938,6 +2151,10 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             onChangePaper={(style) => {
               updateNote(activeNote.id, { paperStyle: style });
               showToast(`Paper: ${style}`);
+            }}
+            onChangePaperTheme={(theme) => {
+              setPaperTheme(theme);
+              showToast(`Paper color: ${theme}`);
             }}
             onToggleScanlines={() => setScanlines(!scanlines)}
             onImportNoteFile={() => {
@@ -1983,15 +2200,31 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
             }}
           >
             <span className="badge-pixel gold">{selectedStrokeIds.length} selected</span>
-            <button className="btn" style={{ padding: '5px 10px', fontSize: 12 }} onClick={duplicateSelection}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '0 4px' }}>
+              {['#FFFFFF', '#FACC15', '#A855F7', '#34D399', '#38BDF8', '#FB7185'].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => recolorSelection(c)}
+                  title={`Recolor selection ${c}`}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    borderRadius: '50%',
+                    background: c,
+                    border: '1px solid rgba(255,255,255,0.35)',
+                  }}
+                />
+              ))}
+            </div>
+            <button className="btn" style={{ minHeight: 36, padding: '6px 12px', fontSize: 12 }} onClick={duplicateSelection}>
               Duplicate
             </button>
-            <button className="btn danger" style={{ padding: '5px 10px', fontSize: 12 }} onClick={deleteSelection}>
+            <button className="btn danger" style={{ minHeight: 36, padding: '6px 12px', fontSize: 12 }} onClick={deleteSelection}>
               Delete
             </button>
             <button
               className="icon-btn"
-              style={{ width: 28, height: 28 }}
+              style={{ width: 34, height: 34 }}
               onClick={() => setSelectedStrokeIds([])}
               title="Deselect"
             >
@@ -2092,12 +2325,96 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
                     ? 'grab'
                     : tool === 'eraser'
                       ? 'cell'
-                      : tool === 'lasso'
-                        ? 'default'
-                        : 'crosshair',
+                      : tool === 'text'
+                        ? 'text'
+                        : tool === 'lasso'
+                          ? 'default'
+                          : 'crosshair',
               }}
             />
+            {textDraft && (() => {
+              const { scale, offsetX, offsetY } = layout();
+              const scrollLeft = boxRef.current?.scrollLeft ?? 0;
+              const scrollTop = boxRef.current?.scrollTop ?? 0;
+              return (
+                <div
+                  style={{
+                    position: 'absolute',
+                    left: scrollLeft + offsetX + textDraft.x * scale,
+                    top: scrollTop + offsetY + textDraft.y * scale,
+                    zIndex: 70,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <textarea
+                    autoFocus
+                    value={textDraft.text}
+                    onChange={(e) => setTextDraft({ ...textDraft, text: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') setTextDraft(null);
+                      else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') commitTextDraft();
+                    }}
+                    placeholder="Type note text…"
+                    style={{
+                      minWidth: 200,
+                      minHeight: 54,
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      border: '1.5px solid var(--accent)',
+                      background: 'rgba(15, 21, 35, 0.94)',
+                      color: textDraft.color,
+                      fontSize: Math.max(14, Math.round(textDraft.fontSize * scale)),
+                      fontFamily: 'var(--font-ui)',
+                      fontWeight: 600,
+                      lineHeight: 1.35,
+                      outline: 'none',
+                      resize: 'both',
+                    }}
+                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="btn primary" style={{ minHeight: 34, padding: '4px 12px', fontSize: 12 }} onClick={commitTextDraft}>
+                      Done
+                    </button>
+                    <button className="btn secondary" style={{ minHeight: 34, padding: '4px 10px', fontSize: 12 }} onClick={() => setTextDraft(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
+        </div>
+
+        {/* Bottom-left Canvas Zoom HUD */}
+        <div className="glass-panel no-drag canvas-zoom-hud" style={{ bottom: 'calc(14px + var(--safe-area-inset-bottom))' }}>
+          <button
+            className="icon-btn"
+            style={{ width: 34, height: 34 }}
+            onClick={() => changeZoom(-0.15)}
+            title="Zoom out"
+            aria-label="Zoom out"
+          >
+            −
+          </button>
+          <button
+            className="icon-btn"
+            style={{ minWidth: 50, height: 34, fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 700 }}
+            onClick={() => setZoom(1.25)}
+            title="Reset canvas zoom to 125%"
+          >
+            {Math.round(zoom * 100)}%
+          </button>
+          <button
+            className="icon-btn"
+            style={{ width: 34, height: 34 }}
+            onClick={() => changeZoom(0.15)}
+            title="Zoom in"
+            aria-label="Zoom in"
+          >
+            +
+          </button>
         </div>
 
         {pageNotice !== null && (

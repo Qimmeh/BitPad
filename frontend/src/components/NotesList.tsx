@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useAppStore } from '@/store/useAppStore';
-import { db } from '@/lib/db';
+import { loadNotePreview } from '@/lib/thumbnails';
 import type { Folder, Note, Stroke } from '@/types';
 import { A4 } from '@/types';
 import Icon from '@/components/Icon';
@@ -42,21 +42,10 @@ export default function NotesList({
     (async () => {
       const next: Record<string, Stroke[]> = {};
       const backgrounds: Record<string, string> = {};
-      const inMemory = useAppStore.getState().notes;
       for (const n of notes) {
-        const cached = inMemory.find((x) => x.id === n.id);
-        if (cached && cached.strokes.length > 0) {
-          next[n.id] = cached.strokes;
-          if (cached.pageBackgrounds?.[0]) backgrounds[n.id] = cached.pageBackgrounds[0];
-          continue;
-        }
-        try {
-          const full = await db.getNote(n.id);
-          next[n.id] = full?.strokes ?? [];
-          if (full?.pageBackgrounds?.[0]) backgrounds[n.id] = full.pageBackgrounds[0];
-        } catch {
-          next[n.id] = [];
-        }
+        const preview = await loadNotePreview(n);
+        next[n.id] = preview.strokes;
+        if (preview.background) backgrounds[n.id] = preview.background;
       }
       if (!cancelled) { setPreviews(next); setPreviewBackgrounds(backgrounds); }
     })();

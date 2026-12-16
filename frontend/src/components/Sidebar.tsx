@@ -34,6 +34,16 @@ export default function Sidebar({
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { return localStorage.getItem('bitpads-sidebar-collapsed') === 'true'; } catch { return false; }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem('bitpads-sidebar-collapsed', String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
   const { user: accountUser } = useAuthUser();
 
   const updateFolder = useAppStore((s) => s.updateFolder);
@@ -60,40 +70,58 @@ export default function Sidebar({
     <>
       <aside
         style={{
-          width: 248,
+          width: collapsed ? 64 : 248,
           flexShrink: 0,
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
           background: 'var(--bg-elevated)',
           borderRight: '1px solid var(--border)',
+          transition: 'width 0.16s ease',
+          overflow: 'hidden',
         }}
       >
         {/* Workspace header */}
         <div
           style={{
-            padding: '14px 16px 10px',
+            padding: collapsed ? '14px 10px 10px' : '14px 16px 10px',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            gap: 6,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="badge-pixel gold">Notebook</span>
+          {!collapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="badge-pixel gold">Notebook</span>
+            </div>
+          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="icon-btn"
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              style={{ width: 30, height: 30 }}
+              onClick={toggleCollapsed}
+            >
+              <Icon name={collapsed ? 'chevron-right' : 'arrow-left'} size={14} />
+            </button>
+            {!collapsed && (
+              <button
+                title="Settings"
+                className="icon-btn"
+                aria-label="Settings"
+                style={{ width: 30, height: 30, ...(activeNav === 'settings' ? { background: 'var(--surface-lift)', color: 'var(--pixel-yellow)', borderColor: 'var(--border-focus)' } : {}) }}
+                onClick={() => onNav('settings')}
+              >
+                <Icon name="gear" size={16} />
+              </button>
+            )}
           </div>
-          <button
-            title="Settings"
-            className="icon-btn"
-            aria-label="Settings"
-            style={{ width: 32, height: 32, ...(activeNav === 'settings' ? { background: 'var(--surface-lift)', color: 'var(--pixel-yellow)', borderColor: 'var(--border-focus)' } : {}) }}
-            onClick={() => onNav('settings')}
-          >
-            <Icon name="gear" size={16} />
-          </button>
         </div>
 
         {/* Search */}
-        <div style={{ padding: '4px 14px 12px' }}>
+        {!collapsed && <div style={{ padding: '4px 14px 12px' }}>
           <div style={{ position: 'relative' }}>
             <Icon
               name="search"
@@ -110,23 +138,25 @@ export default function Sidebar({
               style={{ width: '100%', padding: '8px 10px 8px 32px', fontSize: 13 }}
             />
           </div>
-        </div>
+        </div>}
 
         {/* Navigation */}
-        <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '0 12px 12px' }}>
+        <nav style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: collapsed ? '0 10px 12px' : '0 12px 12px' }}>
           {NAV.map((item) => {
             const active = activeNav === item.id;
             return (
               <button
                 key={item.id}
                 className="sidebar-nav-item"
+                title={collapsed ? item.label : undefined}
                 onClick={() => onNav(item.id)}
                 style={{
                   height: 38,
                   display: 'flex',
                   alignItems: 'center',
+                  justifyContent: collapsed ? 'center' : 'flex-start',
                   gap: 10,
-                  padding: '0 12px',
+                  padding: collapsed ? '0' : '0 12px',
                   borderRadius: 10,
                   fontSize: 13,
                   fontWeight: 700,
@@ -138,8 +168,8 @@ export default function Sidebar({
                 }}
               >
                 <Icon name={item.icon} size={16} color={active ? 'var(--pixel-yellow)' : 'currentColor'} />
-                <span style={{ flex: 1 }}>{item.label}</span>
-                {item.id === 'notes' && (
+                {!collapsed && <span style={{ flex: 1 }}>{item.label}</span>}
+                {!collapsed && item.id === 'notes' && (
                   <span
                     style={{
                       fontFamily: 'var(--font-mono)',

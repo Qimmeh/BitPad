@@ -9,13 +9,14 @@ import type { ShapeKind, ToolId } from '@/types';
 type Dock = 'top' | 'bottom' | 'left' | 'right';
 
 const TOOLS: { id: ToolId; icon: IconName; label: string }[] = [
-  { id: 'pen', icon: 'pen', label: 'Pen' },
-  { id: 'pencil', icon: 'pencil', label: 'Pencil' },
-  { id: 'highlighter', icon: 'highlighter', label: 'Highlighter' },
-  { id: 'eraser', icon: 'eraser', label: 'Eraser' },
-  { id: 'lasso', icon: 'lasso', label: 'Lasso (select & move)' },
-  { id: 'shapes', icon: 'shapes', label: 'Shapes' },
-  { id: 'hand', icon: 'hand', label: 'Hand (pan)' },
+  { id: 'pen', icon: 'pen', label: 'Pen (1 / P)' },
+  { id: 'pencil', icon: 'pencil', label: 'Pencil (2 / B)' },
+  { id: 'highlighter', icon: 'highlighter', label: 'Highlighter (3 / H)' },
+  { id: 'eraser', icon: 'eraser', label: 'Eraser (4 / E)' },
+  { id: 'lasso', icon: 'lasso', label: 'Lasso (5 / L)' },
+  { id: 'shapes', icon: 'shapes', label: 'Shapes (6 / S)' },
+  { id: 'text', icon: 'text', label: 'Text (7 / T)' },
+  { id: 'hand', icon: 'hand', label: 'Hand / Pan (8 / Space)' },
 ];
 
 const COLORS: string[] = [
@@ -28,7 +29,31 @@ const COLORS: string[] = [
   '#FB923C',
 ];
 
-const DEFAULT_SIZE_PRESETS = [3, 8, 14];
+const DOCK_STORAGE_KEY = 'bitpads-toolkit-dock';
+const PRESETS_STORAGE_KEY = 'bitpads-stroke-presets-v2';
+const CUSTOM_COLOR_KEY = 'bitpads-custom-color';
+
+function defaultPresetsForTool(tool: ToolId): [number, number, number] {
+  if (tool === 'eraser') return [10, 18, 28];
+  if (tool === 'highlighter') return [12, 18, 26];
+  return [3, 8, 14];
+}
+
+function loadSavedDock(): Dock {
+  try {
+    const v = localStorage.getItem(DOCK_STORAGE_KEY);
+    if (v === 'top' || v === 'bottom' || v === 'left' || v === 'right') return v;
+  } catch { /* ignore */ }
+  return 'top';
+}
+
+function loadAllToolPresets(): Record<string, [number, number, number]> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PRESETS_STORAGE_KEY) || 'null');
+    if (raw && typeof raw === 'object') return raw as Record<string, [number, number, number]>;
+  } catch { /* ignore */ }
+  return {};
+}
 
 type StrokeStyleId = 'uniform' | 'pressure' | 'dashed' | 'dotted';
 const STROKE_STYLES: { id: StrokeStyleId; label: string; preview: string }[] = [
@@ -46,7 +71,6 @@ const SHAPE_KINDS: { id: ShapeKind; label: string }[] = [
 ];
 
 const DOCK_THRESHOLD = 90;
-const POPUP_HIDE_MS = 2000;
 
 export default function FloatingToolkit() {
   const tool = useAppStore((s) => s.tool);
@@ -59,7 +83,7 @@ export default function FloatingToolkit() {
   const setPen = useAppStore((s) => s.setPen);
   const setStrokeStyle = useAppStore((s) => s.setStrokeStyle);
 
-  const [dock, setDock] = useState<Dock>('top');
+  const [dock, setDock] = useState<Dock>(loadSavedDock);
   const [pos, setPos] = useState({ x: 0, y: 8 });
   const [isDragging, setIsDragging] = useState(false);
   const [hoverSlot, setHoverSlot] = useState<Dock | null>(null);
@@ -68,25 +92,24 @@ export default function FloatingToolkit() {
 
   const [showSizeSlider, setShowSizeSlider] = useState(false);
   const [editingPresetIndex, setEditingPresetIndex] = useState<number | null>(null);
-  const [isAdjusting, setIsAdjusting] = useState(false);
   const [showStylePicker, setShowStylePicker] = useState(false);
   const [showShapePicker, setShowShapePicker] = useState(false);
-  const [sizePresets, setSizePresets] = useState<number[]>(() => {
+  const [customColor, setCustomColor] = useState<string | null>(() => {
     try {
-      const stored = JSON.parse(localStorage.getItem('bitpads-stroke-presets') || 'null');
-      return Array.isArray(stored) && stored.length === 3
-        ? stored.map((value) => Math.max(1, Math.min(18, Number(value) || 1)))
-        : DEFAULT_SIZE_PRESETS;
-    } catch {
-      return DEFAULT_SIZE_PRESETS;
-    }
+      const c = localStorage.getItem(CUSTOM_COLOR_KEY);
+      return c && /^#[0-9a-f]{6}$/i.test(c) ? c : null;
+    } catch { return null; }
   });
+  const [toolPresets, setToolPresets] = useState<Record<string, [number, number, number]>>(loadAllToolPresets);
+  const sizePresets: [number, number, number] = toolPresets[tool] ?? defaultPresetsForTool(tool);
 
   const setSizePreset = (index: number, size: number) => {
-    const next = [...sizePresets];
-    next[index] = Math.max(1, Math.min(18, Math.round(size)));
-    setSizePresets(next);
-    localStorage.setItem('bitpads-stroke-presets', JSON.stringify(next));
+    const clamped = Math.max(1, Math.min(32, Math.round(size)));
+    const nextTuple: [number, number, number] = [...sizePresets] as [number, number, number];
+    nextTuple[index] = clamped;
+    const next = { ...toolPresets, [tool]: nextTuple };
+    setToolPresets(next);
+    try { localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(next)); } catch { /* ignore */ }
   };
 
   const editSizePreset = (index: number) => {
@@ -121,21 +144,37 @@ export default function FloatingToolkit() {
     dock: 'top',
   });
 
+  // Dismiss popovers on outside click or Escape instead of abrupt auto-hide timers
   useEffect(() => {
-    if (!showSizeSlider || isAdjusting) return;
-    const t = setTimeout(() => setShowSizeSlider(false), POPUP_HIDE_MS);
-    return () => clearTimeout(t);
-  }, [showSizeSlider, isAdjusting]);
-
-  useEffect(() => {
-    if (!showStylePicker) return;
-    const t = setTimeout(() => setShowStylePicker(false), POPUP_HIDE_MS + 400);
-    return () => clearTimeout(t);
-  }, [showStylePicker]);
+    if (!showSizeSlider && !showStylePicker && !showShapePicker) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (dockRef.current?.contains(e.target as Node)) return;
+      setShowSizeSlider(false);
+      setShowStylePicker(false);
+      setShowShapePicker(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSizeSlider(false);
+        setShowStylePicker(false);
+        setShowShapePicker(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showSizeSlider, showStylePicker, showShapePicker]);
 
   useEffect(() => {
     if (tool !== 'shapes') setShowShapePicker(false);
   }, [tool]);
+
+  useEffect(() => {
+    try { localStorage.setItem(DOCK_STORAGE_KEY, dock); } catch { /* ignore */ }
+  }, [dock]);
 
   const containerSize = () => {
     const parent = dockRef.current?.parentElement;
@@ -151,11 +190,13 @@ export default function FloatingToolkit() {
     const { W, H } = containerSize();
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    // On narrower viewports, drop the top dock below the top-left/top-right HUD pills so they never overlap
+    const topY = W < 1060 ? 56 : 8;
     switch (targetDock) {
       case 'top':
-        return { x: Math.max(12, (W - w) / 2), y: 8 };
+        return { x: Math.max(12, (W - w) / 2), y: topY };
       case 'bottom':
-        return { x: Math.max(12, (W - w) / 2), y: Math.max(58, H - h - 56) };
+        return { x: Math.max(12, (W - w) / 2), y: Math.max(58, H - h - 36) };
       case 'left':
         return { x: 12, y: Math.max(58, (H - h) / 2) };
       case 'right':
@@ -201,6 +242,28 @@ export default function FloatingToolkit() {
     },
     []
   );
+
+  const startDragImmediate = (e: ReactPointerEvent<HTMLElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    e.stopPropagation();
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    suppressClickRef.current = false;
+    if (dragStateRef.current.timer) clearTimeout(dragStateRef.current.timer);
+    dragStateRef.current = {
+      active: true,
+      timer: null,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: pos.x,
+      origTop: pos.y,
+      currentLeft: pos.x,
+      currentTop: pos.y,
+      pointerId: e.pointerId,
+      dock,
+    };
+    dockRef.current?.setPointerCapture(e.pointerId);
+    setIsDragging(true);
+  };
 
   const onGripDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -359,7 +422,7 @@ export default function FloatingToolkit() {
         onPointerUpCapture={onGripUp}
         onPointerCancelCapture={onGripUp}
         onClickCapture={onToolkitClickCapture}
-        title="Hold anywhere for 0.6 seconds, then drag to move the toolkit"
+        title="Drag the grip handle or hold anywhere for 0.6s to dock"
         style={{
           position: 'absolute',
           left: pos.x,
@@ -380,9 +443,28 @@ export default function FloatingToolkit() {
           width: isHorizontal ? 'max-content' : undefined,
           maxWidth: 'calc(100% - 24px)',
           touchAction: 'none',
-          cursor: isDragging ? 'grabbing' : 'grab',
+          cursor: isDragging ? 'grabbing' : 'default',
         }}
       >
+        {/* Visible drag grip handle */}
+        <div
+          className="toolkit-grip"
+          onPointerDown={startDragImmediate}
+          title="Drag to dock toolkit (top, bottom, left, right)"
+          aria-label="Drag toolkit"
+          style={{
+            width: isHorizontal ? 22 : 34,
+            height: isHorizontal ? 34 : 20,
+            marginRight: isHorizontal ? 2 : 0,
+            gridColumn: isHorizontal ? undefined : '1 / span 2',
+            fontSize: 12,
+            letterSpacing: -1,
+            lineHeight: 1,
+          }}
+        >
+          {isHorizontal ? '⋮⋮' : '⋯'}
+        </div>
+
         {/* Tool buttons */}
         <div
           style={{
@@ -409,9 +491,9 @@ export default function FloatingToolkit() {
                 title={t.label}
                 className={`icon-btn ${active ? 'active' : ''}`}
                 style={{
-                  width: isHorizontal ? 34 : 36,
-                  height: isHorizontal ? 34 : 36,
-                  borderRadius: 7,
+                  width: isHorizontal ? 38 : 38,
+                  height: isHorizontal ? 38 : 38,
+                  borderRadius: 8,
                   background: active ? 'rgba(168, 85, 247, 0.26)' : 'rgba(255,255,255,0.03)',
                   border: active ? '1px solid var(--accent)' : '1px solid rgba(255,255,255,0.05)',
                   color: active ? '#f3e8ff' : 'var(--text-muted)',
@@ -463,8 +545,8 @@ export default function FloatingToolkit() {
                 onClick={() => setPen(c, penWidth)}
                 title={`Color ${c}`}
                 style={{
-                  width: isHorizontal ? 20 : 21,
-                  height: isHorizontal ? 20 : 21,
+                  width: 24,
+                  height: 24,
                   borderRadius: '50%',
                   background: c,
                   border: selected ? '2px solid #fff' : '1px solid rgba(255,255,255,0.2)',
@@ -475,12 +557,27 @@ export default function FloatingToolkit() {
               />
             );
           })}
+          {customColor && !COLORS.some((c) => c.toLowerCase() === customColor.toLowerCase()) && (
+            <button
+              onClick={() => setPen(customColor, penWidth)}
+              title={`Recent custom color ${customColor}`}
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: '50%',
+                background: customColor,
+                border: penColor.toLowerCase() === customColor.toLowerCase() ? '2px solid #fff' : '1px solid rgba(255,255,255,0.28)',
+                boxShadow: penColor.toLowerCase() === customColor.toLowerCase() ? '0 0 0 2px var(--accent)' : 'none',
+                flexShrink: 0,
+              }}
+            />
+          )}
           {/* Custom color picker */}
           <label
             title="Custom color"
             style={{
-              width: 20,
-              height: 20,
+              width: 24,
+              height: 24,
               borderRadius: '50%',
               background: 'conic-gradient(#facc15, #a855f7, #38bdf8, #34d399, #fb7185, #facc15)',
               border: '1px solid rgba(255,255,255,0.35)',
@@ -493,7 +590,12 @@ export default function FloatingToolkit() {
             <input
               type="color"
               value={penColor}
-              onChange={(e) => setPen(e.target.value, penWidth)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setPen(next, penWidth);
+                setCustomColor(next);
+                try { localStorage.setItem(CUSTOM_COLOR_KEY, next); } catch { /* ignore */ }
+              }}
               style={{
                 position: 'absolute',
                 inset: 0,
@@ -561,8 +663,8 @@ export default function FloatingToolkit() {
               >
                 <span
                   style={{
-                    width: size,
-                    height: size,
+                    width: Math.min(size, 20),
+                    height: Math.min(size, 20),
                     borderRadius: '50%',
                     background: '#fff',
                     display: 'block',
@@ -632,7 +734,7 @@ export default function FloatingToolkit() {
               >
                 <div
                   style={{
-                    width: `${((penWidth - 1) / 17) * 100}%`,
+                    width: `${((Math.min(penWidth, 32) - 1) / 31) * 100}%`,
                     height: '100%',
                     background: 'linear-gradient(90deg, var(--accent), var(--pixel-yellow))',
                   }}
@@ -641,14 +743,9 @@ export default function FloatingToolkit() {
               <input
                 type="range"
                 min={1}
-                max={18}
-                value={penWidth}
-                onMouseDown={() => setIsAdjusting(true)}
-                onMouseUp={() => setIsAdjusting(false)}
-                onTouchStart={() => setIsAdjusting(true)}
-                onTouchEnd={() => setIsAdjusting(false)}
+                max={32}
+                value={Math.min(penWidth, 32)}
                 onChange={(e) => {
-                  setIsAdjusting(true);
                   const nextSize = Number(e.target.value);
                   setPen(penColor, nextSize);
                   if (editingPresetIndex !== null) setSizePreset(editingPresetIndex, nextSize);

@@ -481,3 +481,66 @@ canvas,
 .ai-chart svg { display: block; width: 100%; overflow: visible; }
 .ai-chart rect { fill: var(--accent); }
 .ai-chart text { fill: var(--text-muted); font-size: 10px; font-family: var(--font-ui); }
+
+/* Toolkit drag grip */
+.toolkit-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  cursor: grab;
+  border-radius: 6px;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+.toolkit-grip:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+}
+.toolkit-grip:active {
+  cursor: grabbing;
+}
+
+/* Lasso selection floating action bar */
+.lasso-action-bar {
+  position: absolute;
+  z-index: 66;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  animation: popIn 0.14s ease-out;
+}
+
+/* Canvas bottom zoom HUD */
+.canvas-zoom-hud {
+  position: absolute;
+  bottom: 14px;
+  left: 14px;
+  z-index: 64;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+/* Quick search command palette (Ctrl+K) */
+.quick-search-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(7, 10, 18, 0.68);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: min(14vh, 110px);
+}
+
+.quick-search-modal {
+  width: min(540px, calc(100vw - 32px));
+  border-radius: 14px;
+  overflow: hidden;
+  animation: popIn 0.14s ease-out;
+}

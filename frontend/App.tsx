@@ -37,6 +37,26 @@ function localFolderVersion(folder: Folder): string {
   return JSON.stringify([folder.title, folder.color, folder.createdAt, folder.updatedAt]);
 }
 
+function syncErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === 'object') {
+    const fields = error as Record<string, unknown>;
+    const parts = ['message', 'code', 'details', 'hint', 'status', 'statusCode']
+      .map((key) => {
+        const value = fields[key];
+        return value === undefined || value === null || value === '' ? '' : `${key}: ${String(value)}`;
+      })
+      .filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return 'An unrecognized sync error occurred.';
+    }
+  }
+  return String(error);
+}
+
 export default function App() {
   const notes = useAppStore((s) => s.notes);
   const folders = useAppStore((s) => s.folders);
@@ -61,6 +81,8 @@ export default function App() {
   const [noteSyncError, setNoteSyncError] = useState<string | null>(null);
   const [deletedNoteUndos, setDeletedNoteUndos] = useState<Note[]>([]);
   const [appZoom, setAppZoom] = useState(1);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
+  const [quickQuery, setQuickQuery] = useState('');
   const appZoomRef = useRef(1);
   const cloudSyncing = useRef(false);
   const noteLoadSequence = useRef(0);
@@ -96,6 +118,13 @@ export default function App() {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey)) return;
+      if (event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuickQuery('');
+        setQuickSearchOpen((open) => !open);
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const zoomIn = event.key === '+' || event.key === '=' || event.code === 'NumpadAdd';
@@ -367,7 +396,7 @@ export default function App() {
         }
       } catch (error) {
         console.warn('[bitpad] Cloud sync deferred; local notes are safe:', error);
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = syncErrorMessage(error);
         setNoteSyncError(detail.slice(0, 500));
         setNoteSaveStatus('sync-error');
       } finally {
@@ -649,7 +678,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="app-shell">
-        {!isCanvas && <TitleBar appZoom={appZoom} onAppZoomChange={setZoom} />}
+        {!isCanvas && <TitleBar onOpenQuickSearch={() => { setQuickQuery(''); setQuickSearchOpen(true); }} />}
         <div className="app-body">
           {!isCanvas && (
             <Sidebar
@@ -669,7 +698,7 @@ export default function App() {
             ) : view === 'gallery' ? (
               <Gallery notes={notes} onSelect={(id) => void openNote(id)} onNewNote={() => newNote(null)} />
             ) : view === 'settings' ? (
-              <SettingsPage onOpenAccount={() => handleNav('account')} onOpenNote={(id) => void openNote(id)} />
+              <SettingsPage onOpenAccount={() => handleNav('account')} onOpenNote={(id) => void openNote(id)} appZoom={appZoom} onAppZoomChange={setZoom} />
             ) : view === 'account' ? (
               <AccountPage onBack={() => handleNav('settings')} />
             ) : view === 'notes' ? (
@@ -740,6 +769,69 @@ export default function App() {
           >
             <span>{deletedNoteUndos.length > 1 ? `${deletedNoteUndos.length} notes deleted` : 'Note deleted'}</span>
             <button className="btn secondary" onClick={undoDeleteNote} style={{ minHeight: 44, padding: '8px 16px' }}>Undo</button>
+          </div>
+        )}
+        {quickSearchOpen && (
+          <div
+            className="quick-search-backdrop"
+            onClick={() => setQuickSearchOpen(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setQuickSearchOpen(false);
+            }}
+          >
+            <div className="popover-panel quick-search-modal" onClick={(e) => e.stopPropagation()}>
+              <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <input
+                  autoFocus
+                  className="input"
+                  type="search"
+                  placeholder="Jump to note or folder…"
+                  value={quickQuery}
+                  onChange={(e) => setQuickQuery(e.target.value)}
+                  style={{ width: '100%', padding: '9px 12px', fontSize: 14 }}
+                />
+              </div>
+              <div style={{ maxHeight: 340, overflowY: 'auto', padding: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {folders
+                  .filter((f) => !quickQuery.trim() || f.title.toLowerCase().includes(quickQuery.trim().toLowerCase()))
+                  .slice(0, 6)
+                  .map((f) => (
+                    <button
+                      key={`f-${f.id}`}
+                      className="menu-item"
+                      onClick={() => {
+                        setQuickSearchOpen(false);
+                        openFolder(f.id);
+                      }}
+                    >
+                      <span className="badge-pixel gold">Folder</span>
+                      <span style={{ flex: 1, textAlign: 'left' }}>{f.title}</span>
+                    </button>
+                  ))}
+                {notes
+                  .filter((n) => !quickQuery.trim() || n.title.toLowerCase().includes(quickQuery.trim().toLowerCase()))
+                  .slice(0, 12)
+                  .map((n) => (
+                    <button
+                      key={`n-${n.id}`}
+                      className="menu-item"
+                      onClick={() => {
+                        setQuickSearchOpen(false);
+                        void openNote(n.id);
+                      }}
+                    >
+                      <span className="badge-pixel">Note</span>
+                      <span style={{ flex: 1, textAlign: 'left' }}>{n.title || 'Untitled Note'}</span>
+                    </button>
+                  ))}
+                {notes.filter((n) => !quickQuery.trim() || n.title.toLowerCase().includes(quickQuery.trim().toLowerCase())).length === 0 &&
+                  folders.filter((f) => !quickQuery.trim() || f.title.toLowerCase().includes(quickQuery.trim().toLowerCase())).length === 0 && (
+                    <div style={{ padding: 18, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+                      No matching notes or folders
+                    </div>
+                  )}
+              </div>
+            </div>
           </div>
         )}
       </div>

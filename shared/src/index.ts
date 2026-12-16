@@ -1,6 +1,7 @@
 // shared/src/index.ts — shared types between frontend (renderer) and backend (electron)
 
 export type PaperStyle = 'blank' | 'dots' | 'ruled' | 'grid';
+export type PaperTheme = 'dark' | 'warm' | 'light';
 export type ToolId = 'pen' | 'pencil' | 'highlighter' | 'eraser' | 'lasso' | 'hand' | 'shapes' | 'text';
 export type ShapeKind = 'line' | 'rect' | 'circle' | 'arrow';
 

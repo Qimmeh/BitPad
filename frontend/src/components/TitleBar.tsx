@@ -3,12 +3,10 @@ import Icon from '@/components/Icon';
 
 export default function TitleBar({
   noteTitle,
-  appZoom = 1,
-  onAppZoomChange,
+  onOpenQuickSearch,
 }: {
   noteTitle?: string;
-  appZoom?: number;
-  onAppZoomChange?: (factor: number) => void;
+  onOpenQuickSearch?: () => void;
 }) {
   const hasElectron = typeof window !== 'undefined' && !!window.api?.minimizeWindow;
 
@@ -62,25 +60,25 @@ export default function TitleBar({
         )}
       </div>
 
-      {/* Right: window controls (28x28 uniform, safe if opened in browser) */}
+      {/* Right: quick search & window controls */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        {onAppZoomChange && (
-          <div className="no-drag" style={{ display: 'flex', alignItems: 'center', gap: 4, marginRight: 8 }}>
-            <button className="title-bar-button icon-btn" title="Make app UI smaller (Ctrl+-)" aria-label="Decrease app size" style={{ width: 26, height: 26 }} onClick={() => onAppZoomChange(appZoom - 0.01)}>−</button>
-            <input
-              type="range"
-              min="0.5"
-              max="2"
-              step="any"
-              value={appZoom}
-              onChange={(event) => onAppZoomChange(Number(event.target.value))}
-              aria-label="App size"
-              title="Drag to fine-tune app size from 50% to 200%"
-              style={{ width: 96, accentColor: 'var(--pixel-yellow)', cursor: 'pointer' }}
-            />
-            <button className="title-bar-button icon-btn" title="Reset app UI size to 100% (Ctrl+0)" aria-label="Reset app size" style={{ minWidth: 46, height: 26, fontSize: 10, fontVariantNumeric: 'tabular-nums' }} onClick={() => onAppZoomChange(1)}>{(appZoom * 100).toFixed(appZoom * 100 % 1 ? 1 : 0)}%</button>
-            <button className="title-bar-button icon-btn" title="Make app UI larger (Ctrl++)" aria-label="Increase app size" style={{ width: 26, height: 26 }} onClick={() => onAppZoomChange(appZoom + 0.01)}>+</button>
-          </div>
+        {onOpenQuickSearch && (
+          <button
+            onClick={onOpenQuickSearch}
+            className="title-bar-button icon-btn"
+            title="Quick search notes & folders"
+            style={{
+              height: 30,
+              padding: '0 10px',
+              gap: 6,
+              fontSize: 12,
+              color: 'var(--text-muted)',
+              marginRight: hasElectron ? 4 : 0,
+            }}
+          >
+            <Icon name="search" size={13} />
+            <span>Search</span>
+          </button>
         )}
         {hasElectron && (
           <>

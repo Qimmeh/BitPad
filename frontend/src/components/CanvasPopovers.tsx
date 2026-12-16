@@ -1,7 +1,7 @@
 /* frontend/src/components/CanvasPopovers.tsx — Share, Three-Dots (⋯), and AI Study Buddy popovers. */
 import { useState } from 'react';
 import Icon from '@/components/Icon';
-import type { Folder, Note, PaperStyle } from '@/types';
+import type { Folder, Note, PaperStyle, PaperTheme } from '@/types';
 
 const GEMINI_KEY_STORAGE = 'bitpad.geminiApiKey';
 
@@ -12,12 +12,14 @@ const GEMINI_KEY_STORAGE = 'bitpad.geminiApiKey';
 export function SharePopover({
   onExportPng,
   onExportFullPng,
+  onExportPdf,
   onExportNote,
   onExportJson,
   onCopySummary,
 }: {
   onExportPng: () => void;
   onExportFullPng: () => void;
+  onExportPdf: () => void;
   onExportNote: () => void;
   onExportJson: () => void;
   onCopySummary: () => void;
@@ -45,6 +47,10 @@ export function SharePopover({
       <button className="menu-item" onClick={onExportFullPng}>
         <Icon name="pages" size={16} color="var(--mint)" />
         <span>Export All Pages PNG</span>
+      </button>
+      <button className="menu-item" onClick={onExportPdf}>
+        <Icon name="download" size={16} color="var(--coral)" />
+        <span>Export as PDF</span>
       </button>
       <button className="menu-item" onClick={onExportNote}>
         <Icon name="upload" size={16} color="var(--accent)" />
@@ -78,11 +84,13 @@ export function MoreOptionsPopover({
   note,
   folders,
   paperStyle,
+  paperTheme,
   scanlines,
   penMode,
   onRename,
   onMoveFolder,
   onChangePaper,
+  onChangePaperTheme,
   onToggleScanlines,
   onTogglePenMode,
   onImportNoteFile,
@@ -93,11 +101,13 @@ export function MoreOptionsPopover({
   note: Note;
   folders: Folder[];
   paperStyle: PaperStyle;
+  paperTheme: PaperTheme;
   scanlines: boolean;
   penMode: boolean;
   onRename: (title: string) => void;
   onMoveFolder: (folderId: string | null) => void;
   onChangePaper: (style: PaperStyle) => void;
+  onChangePaperTheme: (theme: PaperTheme) => void;
   onToggleScanlines: () => void;
   onTogglePenMode: () => void;
   onImportNoteFile: () => void;
@@ -206,6 +216,39 @@ export function MoreOptionsPopover({
         </div>
       </div>
 
+      {/* Paper theme */}
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+          Paper Color
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+          {([
+            { id: 'dark', label: 'Midnight', bg: '#0d111a', fg: '#f1f5f9' },
+            { id: 'warm', label: 'Warm', bg: '#f5efe0', fg: '#292524' },
+            { id: 'light', label: 'Light', bg: '#f8fafc', fg: '#0f172a' },
+          ] as const).map((opt) => {
+            const active = paperTheme === opt.id;
+            return (
+              <button
+                key={opt.id}
+                onClick={() => onChangePaperTheme(opt.id)}
+                style={{
+                  padding: '6px 4px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  background: opt.bg,
+                  color: opt.fg,
+                  border: active ? '2px solid var(--accent)' : '1px solid var(--border)',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div style={{ height: 1, background: 'var(--border)' }} />
 
       {/* Imports, exports & settings */}
@@ -232,6 +275,39 @@ export function MoreOptionsPopover({
             {penMode ? 'ON' : 'OFF'}
           </span>
         </button>
+      </div>
+
+      {/* Paper theme */}
+      <div>
+        <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 6 }}>
+          Paper Color
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+          {([
+            { id: 'dark', label: 'Midnight', bg: '#0d111a', fg: '#f1f5f9' },
+            { id: 'warm', label: 'Warm', bg: '#f5efe0', fg: '#292524' },
+            { id: 'light', label: 'Light', bg: '#f8fafc', fg: '#0f172a' },
+          ] as const).map((opt) => {
+            const active = paperTheme === opt.id;
+            return (
+              <button
+                key={opt.id}
+                onClick={() => onChangePaperTheme(opt.id)}
+                style={{
+                  padding: '6px 4px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  fontWeight: 700,
+                  background: opt.bg,
+                  color: opt.fg,
+                  border: active ? '2px solid var(--accent)' : '1px solid var(--border)',
+                }}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       <div style={{ height: 1, background: 'var(--border)' }} />

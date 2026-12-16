@@ -5,7 +5,7 @@
  * Local-first: in-memory is authoritative, disk writes are fire-and-forget.
  */
 import { create } from 'zustand';
-import type { Folder, Note, PaperStyle, ShapeKind, Stroke, ToolId } from '@/types';
+import type { Folder, Note, PaperStyle, PaperTheme, ShapeKind, Stroke, ToolId } from '@/types';
 import { cloneStrokes, newStrokeId } from '@/lib/strokes';
 import { db } from '@/lib/db';
 import { rememberDeletedFolder, rememberDeletedNote, rememberRestoredNote } from '@/lib/supabase';
@@ -13,6 +13,17 @@ import { rememberDeletedFolder, rememberDeletedNote, rememberRestoredNote } from
 const SCANLINES_KEY = 'bitpad.scanlines';
 const PEN_MODE_KEY = 'bitpad.penMode';
 const PAPER_KEY = 'bitpad.defaultPaper';
+const PAPER_THEME_KEY = 'bitpad.paperTheme';
+
+function loadPaperThemePref(): PaperTheme {
+  try {
+    const v = window.localStorage.getItem(PAPER_THEME_KEY);
+    if (v === 'dark' || v === 'warm' || v === 'light') return v;
+  } catch {
+    /* ignore */
+  }
+  return 'dark';
+}
 
 function loadBoolPref(key: string, fallback: boolean): boolean {
   try {
@@ -85,6 +96,8 @@ interface AppState {
   setPenMode: (enabled: boolean) => void;
   defaultPaperStyle: PaperStyle;
   setDefaultPaperStyle: (style: PaperStyle) => void;
+  paperTheme: PaperTheme;
+  setPaperTheme: (theme: PaperTheme) => void;
 
   /* Zoom — local canvas zoom */
   zoom: number;
@@ -190,6 +203,16 @@ export const useAppStore = create<AppState>((set, get) => ({
       /* ignore */
     }
     set({ defaultPaperStyle: style });
+  },
+
+  paperTheme: loadPaperThemePref(),
+  setPaperTheme: (paperTheme) => {
+    try {
+      window.localStorage.setItem(PAPER_THEME_KEY, paperTheme);
+    } catch {
+      /* ignore */
+    }
+    set({ paperTheme });
   },
 
   /* Zoom */
