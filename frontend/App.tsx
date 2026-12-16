@@ -255,6 +255,7 @@ export default function App() {
     let aiSettingsSaveInFlight = false;
     let aiSettingsOwnerId: string | null = null;
     let syncRequestedWhileBusy = false;
+    let applyingCloudSnapshot = false;
     const performSync = async (ownerId: string) => {
       if (disposed || !navigator.onLine) return;
       if (cloudSyncing.current) {
@@ -302,6 +303,7 @@ export default function App() {
         const localFolders: Folder[] = [...freshestPersistedFolders, ...inMemoryFolders.values()];
         const stateAtSnapshot = useAppStore.getState();
         const noteVersionsAtSnapshot = new Map(stateAtSnapshot.notes.map((note) => [note.id, localNoteVersion(note)]));
+        const viewportsAtSnapshot = new Map(stateAtSnapshot.notes.map((note) => [note.id, note.viewport]));
         const folderVersionsAtSnapshot = new Map(stateAtSnapshot.folders.map((folder) => [folder.id, localFolderVersion(folder)]));
         const deletedAtSyncStart = getDeletedNoteIds();
         const deletedFoldersAtSyncStart = getDeletedFolderIds();
@@ -318,7 +320,10 @@ export default function App() {
         const deletedSet = new Set(deletedBeforeApply);
         const deletedFoldersSet = new Set(deletedFoldersBeforeApply);
         const reconcileNotes = (candidates: Note[], excluded: Set<string>) => {
-          const byId = new Map(candidates.filter((note) => !excluded.has(note.id)).map((note) => [note.id, note]));
+          const byId = new Map<string, Note>();
+          for (const note of candidates) {
+            if (!excluded.has(note.id)) byId.set(note.id, { ...note, viewport: note.viewport ?? viewportsAtSnapshot.get(note.id) });
+          }
           for (const live of useAppStore.getState().notes) {
             const snapshot = noteVersionsAtSnapshot.get(live.id);
             if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !excluded.has(live.id)) byId.set(live.id, live);
@@ -366,19 +371,24 @@ export default function App() {
             ...latestNotes.filter((note) => noteVersionsBeingApplied.get(note.id) !== localNoteVersion(note)).map((note) => db.saveNote(note)),
             ...latestFolders.filter((folder) => folderVersionsBeingApplied.get(folder.id) !== localFolderVersion(folder)).map((folder) => db.saveFolder(folder)),
           ]);
-          useAppStore.setState((state) => {
-            const safeNotes = new Map(latestNotes.filter((note) => !deletedAtApplySet.has(note.id)).map((note) => [note.id, note]));
-            for (const live of state.notes) {
-              const snapshot = noteVersionsAtSnapshot.get(live.id);
-              if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !deletedAtApplySet.has(live.id)) safeNotes.set(live.id, live);
-            }
-            const safeFolders = new Map(latestFolders.filter((folder) => !deletedFoldersAtApplySet.has(folder.id)).map((folder) => [folder.id, folder]));
-            for (const live of state.folders) {
-              const snapshot = folderVersionsAtSnapshot.get(live.id);
-              if ((snapshot === undefined || localFolderVersion(live) !== snapshot) && !deletedFoldersAtApplySet.has(live.id)) safeFolders.set(live.id, live);
-            }
-            return { notes: [...safeNotes.values()], folders: [...safeFolders.values()] };
-          });
+          applyingCloudSnapshot = true;
+          try {
+            useAppStore.setState((state) => {
+              const safeNotes = new Map(latestNotes.filter((note) => !deletedAtApplySet.has(note.id)).map((note) => [note.id, note]));
+              for (const live of state.notes) {
+                const snapshot = noteVersionsAtSnapshot.get(live.id);
+                if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !deletedAtApplySet.has(live.id)) safeNotes.set(live.id, live);
+              }
+              const safeFolders = new Map(latestFolders.filter((folder) => !deletedFoldersAtApplySet.has(folder.id)).map((folder) => [folder.id, folder]));
+              for (const live of state.folders) {
+                const snapshot = folderVersionsAtSnapshot.get(live.id);
+                if ((snapshot === undefined || localFolderVersion(live) !== snapshot) && !deletedFoldersAtApplySet.has(live.id)) safeFolders.set(live.id, live);
+              }
+              return { notes: [...safeNotes.values()], folders: [...safeFolders.values()] };
+            });
+          } finally {
+            applyingCloudSnapshot = false;
+          }
           clearDeletedNotes(deletedAtApply);
           clearDeletedFolders(deletedFoldersAtApply);
           clearRestoredNotes(restoredAtSyncStart);
@@ -470,7 +480,7 @@ export default function App() {
       ].join('|');
       if (signature(state) === signature(previous)) return;
       if (cloudSyncing.current) {
-        syncRequestedWhileBusy = true;
+        if (!applyingCloudSnapshot) syncRequestedWhileBusy = true;
         return;
       }
       if (storeTimer) clearTimeout(storeTimer);
