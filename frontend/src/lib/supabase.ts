@@ -244,9 +244,13 @@ const noteContent = (note: Note) => ({
 });
 
 function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (Array.isArray(value)) return `[${value.map((item) => item === undefined ? 'null' : stableJson(item)).join(',')}]`;
   if (value && typeof value === 'object') {
-    return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
+    return `{${Object.entries(value)
+      .filter(([, item]) => item !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
+      .join(',')}}`;
   }
   return JSON.stringify(value) ?? 'null';
 }
@@ -330,7 +334,8 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
   const saveConflictCopy = async (source: Note) => {
-    const copy: Note = { ...source, id: await conflictCopyId(source), title: `${source.title} (Conflict copy)`, syncState: undefined };
+    const conflictTitle = source.title.endsWith(' (Conflict copy)') ? source.title : `${source.title} (Conflict copy)`;
+    const copy: Note = { ...source, id: await conflictCopyId(source), title: conflictTitle, syncState: undefined };
     // Reuse a copy already made for this exact remote revision. This keeps
     // repeated syncs and simultaneous tabs from creating duplicate copies.
     const existing = remoteById.get(copy.id);
@@ -420,7 +425,7 @@ export async function syncWorkspace(ownerId: string, notes: Note[], folders: Fol
     const { error } = await supabase.from('folders').upsert(mergedFolders.map((f) => ({
       id: f.id, owner_id: ownerId, title: f.title, color: f.color,
       created_at: new Date(f.createdAt).toISOString(), updated_at: new Date(f.updatedAt ?? f.createdAt).toISOString(),
-    })));
+    })), { onConflict: 'owner_id,id' });
     if (error) throw error;
   }
   return { notes: mergedNotes, folders: mergedFolders, deletedNoteIds: [...deletedIds], deletedFolderIds: [...deletedFolders], conflicts };

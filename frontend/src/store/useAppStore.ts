@@ -245,7 +245,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     };
     set((state) => ({ folders: [full, ...state.folders], activeFolderId: id }));
     void db
-      .createFolder({ id, title: full.title, color: full.color })
+      .saveFolder(full)
       .catch((err) => console.error('[bitpad] failed to persist new folder:', err));
     return id;
   },
@@ -271,7 +271,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       selectedStrokeIds: [],
     }));
     /* Persist to disk (local-first). Fire-and-forget. */
-    void db.createNote({ id, title: full.title, folderId: full.folderId }).catch(
+    void db.saveNote(full).catch(
       (err) => console.error('[bitpad] failed to persist new note:', err)
     );
     return id;

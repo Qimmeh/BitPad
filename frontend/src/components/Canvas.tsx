@@ -326,6 +326,15 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
   }, [zoom, pageCount]);
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const touchPasteHelpersRef = useRef<{
+    toPage: (clientX: number, clientY: number, isOffset?: boolean) => PagePoint & { page: number };
+    inPage: (p: PagePoint & { page: number }) => boolean;
+    imageAtPoint: (p: PagePoint) => NoteImage | null;
+    pasteImageFromClipboard: (targetPoint?: PagePoint & { page: number }, options?: { silentOnCancel?: boolean }) => Promise<void>;
+    draw: () => void;
+    hasOpenPopover: boolean;
+    hasTextDraft: boolean;
+  }>(null!);
 
   const pageForY = useCallback(
     (worldY: number): number => {
@@ -783,12 +792,38 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     let isPinching = false;
     let pendingZoom = 1;
     let frame = 0;
+    let tapCandidate: {
+      clientX: number;
+      clientY: number;
+      startedAt: number;
+      maxMove: number;
+      hadPopover: boolean;
+      hadTextDraft: boolean;
+      hitImage: boolean;
+    } | null = null;
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 1) {
         firstTouchStrokeIdRef.current = activeStrokeRef.current?.id ?? null;
+        const touch = e.touches[0] as Touch & { touchType?: string };
+        const helpers = touchPasteHelpersRef.current;
+        if (touch.touchType !== 'stylus') {
+          const point = helpers.toPage(touch.clientX, touch.clientY);
+          tapCandidate = {
+            clientX: touch.clientX,
+            clientY: touch.clientY,
+            startedAt: performance.now(),
+            maxMove: 0,
+            hadPopover: helpers.hasOpenPopover,
+            hadTextDraft: helpers.hasTextDraft,
+            hitImage: helpers.imageAtPoint(point) !== null,
+          };
+        } else {
+          tapCandidate = null;
+        }
       }
       if (e.touches.length === 2) {
+        tapCandidate = null;
         isPinching = true;
         isPinchingRef.current = true;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
@@ -824,6 +859,18 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (tapCandidate) {
+        if (e.touches.length !== 1) {
+          tapCandidate = null;
+        } else {
+          const touch = e.touches[0];
+          tapCandidate.maxMove = Math.max(
+            tapCandidate.maxMove,
+            Math.hypot(touch.clientX - tapCandidate.clientX, touch.clientY - tapCandidate.clientY)
+          );
+          if (tapCandidate.maxMove >= 10) tapCandidate = null;
+        }
+      }
       if (!isPinching || e.touches.length !== 2) return;
       const dx = e.touches[0].clientX - e.touches[1].clientX;
       const dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -848,6 +895,8 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      const candidate = tapCandidate;
+      if (e.touches.length === 0) tapCandidate = null;
       if (e.touches.length < 2) {
         isPinching = false;
         isPinchingRef.current = false;
@@ -855,6 +904,40 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         firstTouchStrokeIdRef.current = null;
         drawingRef.current = false;
         panRef.current = null;
+      }
+      if (
+        e.type === 'touchend' &&
+        e.touches.length === 0 &&
+        candidate &&
+        candidate.maxMove < 10 &&
+        !candidate.hadPopover &&
+        !candidate.hadTextDraft &&
+        !candidate.hitImage
+      ) {
+        const helpers = touchPasteHelpersRef.current;
+        const point = helpers.toPage(candidate.clientX, candidate.clientY);
+        if (helpers.inPage(point)) {
+          const { penMode: currentPenMode, tool: currentTool } = useAppStore.getState();
+          const heldLongPress = performance.now() - candidate.startedAt >= 380;
+          if (currentPenMode || currentTool === 'hand' || heldLongPress) {
+            if (heldLongPress && !currentPenMode && currentTool !== 'hand') {
+              const strokeId = activeStrokeRef.current?.id;
+              if (strokeId) useAppStore.getState().removeStroke(strokeId);
+              activeStrokeRef.current = null;
+              shapeStartRef.current = null;
+              lassoRef.current = [];
+              if (straightenTimerRef.current) {
+                clearTimeout(straightenTimerRef.current);
+                straightenTimerRef.current = null;
+              }
+              helpers.draw();
+            }
+            // Call clipboard.read() synchronously in touchend so iOS/iPadOS
+            // WebKit treats this finger tap as a user gesture and shows its
+            // native Paste button.
+            void helpers.pasteImageFromClipboard(point, { silentOnCancel: true });
+          }
+        }
       }
     };
 
@@ -1048,7 +1131,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     };
   }, [handleUndoClick, handleRedoClick, deleteSelection, deleteSelectedImage, selectedImageId, selectedStrokeIds.length, setSelectedStrokeIds, changeZoom, setTool, tool]);
 
-  const addImageFile = useCallback(async (file: File) => {
+  const addImageFile = useCallback(async (file: File, targetPoint?: PagePoint & { page: number }) => {
     if (!file.type.startsWith('image/') || !activeNoteId) return;
     try {
       const source = await new Promise<string>((resolve, reject) => {
@@ -1077,9 +1160,9 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
         if (pixels[i] < 255) { hasTransparency = true; break; }
       }
       const dataUrl = scaled.toDataURL(hasTransparency ? 'image/png' : 'image/jpeg', 0.86);
-      const center = boxRef.current
+      const center = targetPoint ?? (boxRef.current
         ? (() => { const r = boxRef.current!.getBoundingClientRect(); return toPage(r.left + r.width / 2, r.top + r.height / 2); })()
-        : { x: PAGE_W / 2, y: currentPage * PITCH + PAGE_H / 2, page: currentPage };
+        : { x: PAGE_W / 2, y: currentPage * PITCH + PAGE_H / 2, page: currentPage });
       const fit = Math.min(1, (PAGE_W * 0.82) / bitmap.naturalWidth, (PAGE_H * 0.58) / bitmap.naturalHeight);
       const width = Math.max(1, bitmap.naturalWidth * fit);
       const height = Math.max(1, bitmap.naturalHeight * fit);
@@ -1101,29 +1184,40 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     }
   }, [activeNoteId, currentPage, setSelectedImage, setSelectedStrokeIds, showToast, toPage, updateNote]);
 
-  const pasteImageFromClipboard = useCallback(async () => {
+  const pasteImageFromClipboard = useCallback(async (
+    targetPoint?: PagePoint & { page: number },
+    options?: { silentOnCancel?: boolean }
+  ) => {
     if (!navigator.clipboard?.read) {
-      showToast('Clipboard access is unavailable here. Use Import course file instead.');
+      if (!options?.silentOnCancel) {
+        showToast('Clipboard access is unavailable here. Use Import course file instead.');
+      }
       return;
     }
     try {
-      // Call read() directly from the Paste image button's click handler. On
-      // iPadOS WebKit this user gesture opens its native Paste callout; the
-      // promise resolves only after the user accepts it.
+      // Call read() directly from a synchronous user gesture (button click or
+      // finger touchend). On iOS/iPadOS WebKit this opens the native Paste
+      // button; the promise resolves only after the user taps Paste.
       const items = await navigator.clipboard.read();
       for (const item of items) {
         const type = item.types.find((value) => value.startsWith('image/'));
         if (!type) continue;
         const blob = await item.getType(type);
         const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : type === 'image/svg+xml' ? 'svg' : 'jpg';
-        await addImageFile(new File([blob], `pasted-image.${extension}`, { type }));
+        await addImageFile(new File([blob], `pasted-image.${extension}`, { type }), targetPoint);
         setOpenPopover(null);
         return;
       }
       showToast('No image found on the clipboard. Copy an image first.');
     } catch (error) {
-      // iPadOS rejects the read when the user dismisses the native Paste UI.
-      if (error instanceof DOMException && error.name === 'AbortError') return;
+      // iOS/iPadOS rejects the read with AbortError or NotAllowedError when the
+      // user dismisses the native Paste button.
+      if (
+        error instanceof DOMException &&
+        (error.name === 'AbortError' || (options?.silentOnCancel && error.name === 'NotAllowedError'))
+      ) {
+        return;
+      }
       console.error('[Canvas] clipboard image paste failed:', error);
       showToast('Clipboard access was blocked. Try Paste image again or import the image.');
     }
@@ -1148,6 +1242,16 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
     const images = useAppStore.getState().notes.find((note) => note.id === id)?.images ?? [];
     return [...images].reverse().find((image) => p.x >= image.x && p.x <= image.x + image.width && p.y >= image.y && p.y <= image.y + image.height) ?? null;
   }, []);
+
+  touchPasteHelpersRef.current = {
+    toPage,
+    inPage,
+    imageAtPoint,
+    pasteImageFromClipboard,
+    draw,
+    hasOpenPopover: openPopover !== null,
+    hasTextDraft: textDraft !== null,
+  };
 
   /* ---------- pointer drawing / erasing / lasso / shapes / hand ---------- */
 
@@ -2269,6 +2373,7 @@ export default function Canvas({ onBack, onOpenAccount, onDeleteNote, saveStatus
                 if (event.pointerType === 'touch' && isPinchingRef.current) return;
                 if (!event.isPrimary) return;
                 if (penMode && event.pointerType === 'touch') {
+                  setOpenPopover(null);
                   const point = toPage(event.clientX, event.clientY);
                   if (tool !== 'hand' && imageAtPoint(point)) {
                     startStroke(event);

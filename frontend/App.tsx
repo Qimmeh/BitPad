@@ -250,6 +250,7 @@ export default function App() {
     let disposed = false;
     let currentOwnerId: string | null = null;
     let realtimeChannel: ReturnType<typeof supabase.channel> | null = null;
+    let realtimeTimer: ReturnType<typeof setTimeout> | null = null;
     let storeTimer: ReturnType<typeof setTimeout> | null = null;
     let aiSettingsTimer: ReturnType<typeof setTimeout> | null = null;
     let aiSettingsSaveInFlight = false;
@@ -291,7 +292,14 @@ export default function App() {
         const freshestPersistedNotes = persistedNotes.map((note) => {
           const inMemory = inMemoryNotes.get(note.id);
           inMemoryNotes.delete(note.id);
-          return inMemory && inMemory.updatedAt >= note.updatedAt ? inMemory : note;
+          if (inMemory && inMemory.updatedAt >= note.updatedAt) {
+            const bestSyncState =
+              note.syncState && (!inMemory.syncState || note.syncState.revision > inMemory.syncState.revision)
+                ? note.syncState
+                : inMemory.syncState;
+            return bestSyncState ? { ...inMemory, syncState: bestSyncState } : inMemory;
+          }
+          return note;
         });
         const localNotes = [...freshestPersistedNotes, ...inMemoryNotes.values()];
         const inMemoryFolders = new Map(useAppStore.getState().folders.map((folder) => [folder.id, folder]));
@@ -326,7 +334,14 @@ export default function App() {
           }
           for (const live of useAppStore.getState().notes) {
             const snapshot = noteVersionsAtSnapshot.get(live.id);
-            if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !excluded.has(live.id)) byId.set(live.id, live);
+            if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !excluded.has(live.id)) {
+              const synced = byId.get(live.id);
+              const nextSyncState =
+                synced?.syncState && (!live.syncState || synced.syncState.revision >= live.syncState.revision)
+                  ? synced.syncState
+                  : live.syncState;
+              byId.set(live.id, nextSyncState ? { ...live, syncState: nextSyncState } : live);
+            }
           }
           return [...byId.values()];
         };
@@ -377,7 +392,14 @@ export default function App() {
               const safeNotes = new Map(latestNotes.filter((note) => !deletedAtApplySet.has(note.id)).map((note) => [note.id, note]));
               for (const live of state.notes) {
                 const snapshot = noteVersionsAtSnapshot.get(live.id);
-                if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !deletedAtApplySet.has(live.id)) safeNotes.set(live.id, live);
+                if ((snapshot === undefined || localNoteVersion(live) !== snapshot) && !deletedAtApplySet.has(live.id)) {
+                  const synced = safeNotes.get(live.id);
+                  const nextSyncState =
+                    synced?.syncState && (!live.syncState || synced.syncState.revision >= live.syncState.revision)
+                      ? synced.syncState
+                      : live.syncState;
+                  safeNotes.set(live.id, nextSyncState ? { ...live, syncState: nextSyncState } : live);
+                }
               }
               const safeFolders = new Map(latestFolders.filter((folder) => !deletedFoldersAtApplySet.has(folder.id)).map((folder) => [folder.id, folder]));
               for (const live of state.folders) {
@@ -422,16 +444,31 @@ export default function App() {
       // in-flight flag are tab-local. Serialize whole syncs across tabs.
       await navigator.locks.request(`bitpads-cloud-sync-${ownerId}`, { mode: 'exclusive' }, () => performSync(ownerId));
     };
+    const scheduleRealtimeSync = (id: string) => {
+      if (realtimeTimer) clearTimeout(realtimeTimer);
+      realtimeTimer = setTimeout(() => {
+        realtimeTimer = null;
+        if (currentOwnerId === id && !disposed) void sync(id);
+      }, 1000);
+    };
     const schedule = (id: string) => {
       if (currentOwnerId !== id) aiSettingsOwnerId = null;
       if (currentOwnerId !== id) {
         if (realtimeChannel) void supabase!.removeChannel(realtimeChannel);
         realtimeChannel = supabase!.channel(`workspace-sync-${id}`)
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'notes', filter: `owner_id=eq.${id}` }, () => {
-            if (currentOwnerId === id) void sync(id);
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'notes', filter: `owner_id=eq.${id}` }, (payload) => {
+            if (currentOwnerId !== id) return;
+            const row = payload.new as { id?: string; content_hash?: string; revision?: number } | null;
+            if (row?.id && row.content_hash) {
+              const local = useAppStore.getState().notes.find((n) => n.id === row.id);
+              if (local?.syncState?.contentHash === row.content_hash && local.syncState.revision === Number(row.revision ?? local.syncState.revision)) {
+                return;
+              }
+            }
+            scheduleRealtimeSync(id);
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'note_deletions', filter: `owner_id=eq.${id}` }, () => {
-            if (currentOwnerId === id) void sync(id);
+            if (currentOwnerId === id) scheduleRealtimeSync(id);
           })
           .subscribe((status) => {
             if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') console.warn('[bitpad] Realtime sync unavailable; retrying on reconnect or refresh.');
@@ -502,6 +539,7 @@ export default function App() {
     }, 30000);
     return () => {
       disposed = true;
+      if (realtimeTimer) clearTimeout(realtimeTimer);
       if (storeTimer) clearTimeout(storeTimer);
       if (aiSettingsTimer) clearTimeout(aiSettingsTimer);
       unsubscribeStore();
